@@ -22,6 +22,19 @@ SUBDIRS = [
     "Gaussian/Gaussian16",
     "ORCA/ORCA4.2",
     "ORCA/ORCA5.0",
+    "QChem/QChem4.2",
+    "QChem/QChem4.3",
+    "QChem/QChem4.4",
+    "QChem/QChem5.0",
+    "QChem/QChem5.1",
+    "QChem/QChem5.2",
+    "QChem/QChem5.4",
+    "QChem/QChem6.0",
+    "Psi4/Psi4-beta5",
+    "Psi4/Psi4-0.5",
+    "Psi4/Psi4-1.0",
+    "Psi4/Psi4-1.2",
+    "XTB/basicXTB6.5.1",
 ]
 
 
@@ -64,7 +77,7 @@ def bench_single(path: Path, rounds: int = 3) -> tuple[float, float]:
 def main() -> None:
     files, _ = collect_valid_files()
     total_mb = sum(f.stat().st_size for f in files) / (1024 * 1024)
-    print(f"Benchmark corpus: {len(files)} real Gaussian/ORCA logs ({total_mb:.1f} MB total)\n")
+    print(f"Benchmark corpus: {len(files)} real QC logs ({total_mb:.1f} MB total)\n")
 
     # 1. Full corpus batch (no tracemalloc distortion)
     t0 = time.perf_counter()
