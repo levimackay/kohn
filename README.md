@@ -93,13 +93,13 @@ Verified locally against `cclib 1.8.1` across 124 files in `cclib/cclib-data` (`
 | Category | Attributes | Units |
 | :--- | :--- | :--- |
 | Metadata | `package`, `package_version`, `success`, `optdone`, `formula`, `charge`, `mult`, `natom`, `nbasis`, `nmo`, `wall_time_s` | seconds (`wall_time_s`) |
-| Geometry | `atomnos`, `atomcoords`, `grads` | $Z$, Å, Hartree/Bohr (Gaussian forces rotated to Standard orientation via Kabsch alignment) |
+| Geometry | `atomnos`, `atomcoords`, `grads` | Z, Å, Hartree/Bohr (Gaussian forces rotated to Standard orientation via Kabsch alignment) |
 | Energies | `scfenergies`, `mpenergies`, `ccenergies`, `final_energy_ev`, `final_energy_ha` | eV (Hartree for `final_energy_ha`) |
 | Thermochemistry | `zpve`, `enthalpy`, `freeenergy`, `entropy`, `temperature`, `pressure` | Hartree, Hartree/K, K, atm |
 | Orbitals | `moenergies`, `homos`, `homo_lumo_gap_ev` | eV, 0-based index |
-| Charges & Dipole | `atomcharges` (`mulliken`, `lowdin`, `hirshfeld`, `apt`), `dipole`, `dipole_magnitude` | $e$, Debye |
-| Vibrations | `vibfreqs`, `vibirs`, `vibdisps`, `min_vibfreq`, `num_imaginary_freqs` | $\text{cm}^{-1}$, km/mol, $\Delta\text{Å}$ |
-| Excited States | `etenergies`, `etoscs` | $\text{cm}^{-1}$, dimensionless |
+| Charges & Dipole | `atomcharges` (`mulliken`, `lowdin`, `hirshfeld`, `apt`), `dipole`, `dipole_magnitude` | e, Debye |
+| Vibrations | `vibfreqs`, `vibirs`, `vibdisps`, `min_vibfreq`, `num_imaginary_freqs` | cm⁻¹, km/mol, ΔÅ |
+| Excited States | `etenergies`, `etoscs` | cm⁻¹, dimensionless |
 
 ## Development
 
@@ -119,4 +119,4 @@ uv run ruff check python tests scripts
 
 ## License
 
-Dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE).
+Dual-licensed under [MIT](https://github.com/levimackay/kohn/blob/main/LICENSE-MIT) or [Apache-2.0](https://github.com/levimackay/kohn/blob/main/LICENSE-APACHE).
