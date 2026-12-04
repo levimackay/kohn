@@ -28,6 +28,19 @@ DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / ".cache" / "cclib-da
 
 GAUSSIAN_DIRS = ["Gaussian/Gaussian09", "Gaussian/Gaussian16"]
 ORCA_DIRS = ["ORCA/ORCA4.2", "ORCA/ORCA5.0", "ORCA/ORCA6.0", "ORCA/ORCA6.1"]
+QCHEM_DIRS = [
+    "QChem/QChem4.2",
+    "QChem/QChem4.3",
+    "QChem/QChem4.4",
+    "QChem/QChem5.0",
+    "QChem/QChem5.1",
+    "QChem/QChem5.2",
+    "QChem/QChem5.4",
+    "QChem/QChem6.0",
+    "QChem/QChem6.1",
+]
+PSI4_DIRS = ["Psi4/Psi4-beta5", "Psi4/Psi4-0.5", "Psi4/Psi4-1.0", "Psi4/Psi4-1.2"]
+XTB_DIRS = ["XTB/basicXTB6.5.1", "XTB/basicXTB6.7.1"]
 
 SCALAR_INT_ATTRS = ["charge", "mult", "natom"]
 SCALAR_FLOAT_ATTRS = ["zpve", "enthalpy", "freeenergy", "entropy", "temperature", "pressure"]
@@ -267,7 +280,11 @@ def check_file(
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--package", choices=["gaussian", "orca", "all"], default="all")
+    ap.add_argument(
+        "--package",
+        choices=["gaussian", "orca", "qchem", "psi4", "xtb", "all"],
+        default="all",
+    )
     ap.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     ap.add_argument("--max-failures", type=int, default=40)
     args = ap.parse_args()
@@ -277,6 +294,12 @@ def main() -> int:
         subdirs.extend(GAUSSIAN_DIRS)
     if args.package in ("orca", "all"):
         subdirs.extend(ORCA_DIRS)
+    if args.package in ("qchem", "all"):
+        subdirs.extend(QCHEM_DIRS)
+    if args.package in ("psi4", "all"):
+        subdirs.extend(PSI4_DIRS)
+    if args.package in ("xtb", "all"):
+        subdirs.extend(XTB_DIRS)
 
     files = collect_files(args.data_dir, subdirs)
     print(f"Found {len(files)} log files in {subdirs}", flush=True)

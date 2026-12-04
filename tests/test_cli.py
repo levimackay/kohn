@@ -69,3 +69,34 @@ def test_cli_export_formats(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -
     assert code == 0
     txt = ext_out.read_text()
     assert "Properties=species:S:1:pos:R:3:forces:R:3" in txt
+
+    npz_out = tmp_path / "traj.npz"
+    code = main_cli(["kohn", "export", str(FIXTURES), "-o", str(npz_out), "--trajectories"])
+    assert code == 0
+    assert npz_out.exists()
+
+
+def test_cli_thermo_diff_spectrum_and_completions(capfd: pytest.CaptureFixture[str]) -> None:
+    orca = str(FIXTURES / "orca5_opt_freq.out")
+    g16 = str(FIXTURES / "gaussian_sp_rhf.log")
+
+    code = main_cli(["kohn", "thermo", orca, g16, "--json"])
+    assert code == 0
+    ens = json.loads(capfd.readouterr().out)
+    assert len(ens["conformers"]) == 2
+
+    code = main_cli(["kohn", "diff", orca, g16, "--json"])
+    assert code == 0
+    diff = json.loads(capfd.readouterr().out)
+    assert diff["delta_e_ha"] is not None
+    assert diff["rmsd"] is not None
+
+    code = main_cli(["kohn", "spectrum", orca, "--type", "ir", "--width", "40", "--height", "8"])
+    assert code == 0
+    plot = capfd.readouterr().out
+    assert "IR Spectrum" in plot
+    assert "Peaks:" in plot
+
+    code = main_cli(["kohn", "completions", "zsh"])
+    assert code == 0
+    assert "#compdef kohn" in capfd.readouterr().out

@@ -1,4 +1,4 @@
-"""Fast Rust parser and batch dataset exporter for Gaussian and ORCA quantum chemistry logs."""
+"""Fast Rust parser, thermochemistry toolkit, and dataset exporter for quantum chemistry logs."""
 
 from __future__ import annotations
 
@@ -11,11 +11,16 @@ from kohn._kohn import (
     BatchResult,
     CalcData,
     __version__,
+    boltzmann,
     export,
     read,
+    read_all,
     read_dir,
     read_files,
     read_str,
+    rmsd,
+    spectrum,
+    thermo,
 )
 from kohn._kohn import (
     main_cli as _main_cli,
@@ -32,14 +37,24 @@ def to_numpy(calc: CalcData) -> dict[str, Any]:
     out: dict[str, Any] = {
         "package": calc.package,
         "package_version": calc.package_version,
+        "functional": calc.functional,
+        "basis_set": calc.basis_set,
+        "solvent_model": calc.solvent_model,
+        "solvent": calc.solvent,
         "success": calc.success,
         "optdone": calc.optdone,
         "formula": calc.formula,
+        "molecular_weight": calc.molecular_weight,
         "charge": calc.charge,
         "mult": calc.mult,
         "natom": calc.natom,
         "nbasis": calc.nbasis,
         "nmo": calc.nmo,
+        "s2": calc.s2,
+        "s2_after": calc.s2_after,
+        "fermi_energy_ev": calc.fermi_energy_ev,
+        "band_gap_ev": calc.band_gap_ev,
+        "total_magnetization": calc.total_magnetization,
         "wall_time_s": calc.wall_time_s,
         "zpve": calc.zpve,
         "enthalpy": calc.enthalpy,
@@ -48,21 +63,30 @@ def to_numpy(calc: CalcData) -> dict[str, Any]:
         "temperature": calc.temperature,
         "pressure": calc.pressure,
     }
-    for int_attr in ("atomnos", "homos"):
+    for int_attr in ("atomnos", "homos", "scf_cycles"):
         val = getattr(calc, int_attr)
         if val is not None:
             out[int_attr] = np.asarray(val, dtype=np.int32)
     for float_attr in (
         "atomcoords",
         "grads",
+        "forces_ev_ang",
         "scfenergies",
         "ccenergies",
         "vibfreqs",
         "vibirs",
+        "vibramans",
         "vibdisps",
         "etenergies",
         "etoscs",
+        "etrotats",
         "dipole",
+        "polarizability",
+        "nmr_shielding",
+        "cell",
+        "cells",
+        "stress",
+        "geovalues",
     ):
         val = getattr(calc, float_attr)
         if val is not None:
@@ -98,6 +122,8 @@ def to_cclib(calc: CalcData) -> SimpleNamespace:
         "success": calc.success,
         "functional": calc.functional,
         "basis_set": calc.basis_set,
+        "solvent_model": calc.solvent_model,
+        "solvent": calc.solvent,
         "wall_time_s": calc.wall_time_s,
     }
     return ns
@@ -119,13 +145,18 @@ __all__ = [
     "BatchResult",
     "CalcData",
     "__version__",
+    "boltzmann",
     "ccread",
     "export",
     "main_cli",
     "read",
+    "read_all",
     "read_dir",
     "read_files",
     "read_str",
+    "rmsd",
+    "spectrum",
+    "thermo",
     "to_cclib",
     "to_numpy",
 ]

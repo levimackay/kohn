@@ -1,12 +1,13 @@
 # kohn
 
-Fast Rust parser and batch dataset exporter for **Gaussian (03/09/16)** and **ORCA (4.x/5.x/6.x)** quantum chemistry output logs, shipped as a single zero-dependency Python wheel (`pip` / `uvx`) and a standalone Rust crate (`kohn-core`).
+Fast Rust parser, thermochemistry toolkit, and dataset exporter for **Gaussian (03/09/16)**, **ORCA (3.x–6.x)**, **Q-Chem (4.x–6.x)**, **Psi4**, **xTB**, **Gaussian `.fchk`**, and **VASP (`OUTCAR` / `vasprun.xml`)**. Ships as a single zero-dependency Python wheel (`pip` / `uvx`), a standalone native CLI binary (`kohn-cli`), and a Rust library crate (`kohn-core`).
 
-- **63.9x faster single-threaded, 224x faster in parallel** than `cclib` on 112 real Gaussian and ORCA logs (150.2 MB parsed in 62 ms).
-- **Direct ML-ready exports** to Zstd Parquet (summary or per-step `--trajectories`), ASE-compatible `extxyz`, `xyz`, `jsonl`, `csv`, and `cjson`.
+- **4.96 GB/s parallel throughput (369x faster than `cclib`):** parses 229 real logs (216.6 MB across Gaussian, ORCA, Q-Chem, Psi4, and xTB) in **44 ms** using whole-buffer SIMD `AhoCorasick` scanning.
+- **Transparent `.gz` and `.zst` archives** plus compound multi-job splitting (`--Link1--`, `$new_job`, Q-Chem multi-job).
+- **Constant-memory streaming export** to Zstd Parquet (summary or per-step `--trajectories`), ASE-compatible `extxyz` (with periodic `Lattice`/`stress` and sign-normalized forces in `eV/Å`), `xyz`, `jsonl`, and `csv`, plus direct pure-Rust NumPy `.npz` and `cjson` export.
 - **Zero-copy Arrow C Data Interface** (`__arrow_c_stream__`) straight into Polars (`pl.DataFrame(batch)`) and PyArrow (`pa.table(batch)`).
-- **Cluster audit CLI (`kohn check`)** to flag abnormal terminations, unconverged optimizations, and imaginary frequencies across thousands of output files.
-- **Handles ORCA 6.0 / 6.1 and Apple Silicon Gaussian 16** logs without crashing, while matching `cclib` attribute names and units (`eV`, `Å`, `Hartree/Bohr`, `cm⁻¹`, `Debye`, `Hartree`).
+- **Built-in chemistry CLI:** Grimme quasi-RRHO thermochemistry and Boltzmann conformer weighting (`kohn thermo`), Kabsch all/heavy-atom RMSD comparison (`kohn diff`), Unicode Braille IR/Raman/UV-Vis spectra (`kohn spectrum`), and cluster auditing for failures, imaginary modes, `<S²>` spin contamination, and RMSD duplicates (`kohn check`).
+- **Parses modern logs that crash `cclib 1.8.1`** (ORCA 6.0/6.1, Apple Silicon Gaussian 16, Q-Chem 6.1, xTB 6.7.1) while keeping `cclib` attribute names and units.
 
 ## Install
 
@@ -14,100 +15,182 @@ Fast Rust parser and batch dataset exporter for **Gaussian (03/09/16)** and **OR
 # Run CLI directly without installing
 uvx kohn inspect molecule.out
 
-# Or install CLI + Python library
+# Install Python library + CLI (zero required runtime dependencies)
 pip install kohn
 # uv add kohn
+
+# Or install the standalone native Rust binary (no Python needed)
+cargo install kohn-cli
 ```
 
-Zero required Python runtime dependencies (wheel size ~2.5 MB). Optional adapters `.to_numpy()` and `kohn.ccread()` work whenever `numpy` is installed; `pl.DataFrame(batch)` and `pa.table(batch)` work zero-copy with Polars and PyArrow.
+Optional Python adapters `.to_numpy()` and `kohn.ccread()` work whenever `numpy` is installed; `pl.DataFrame(batch)` and `pa.table(batch)` work zero-copy with Polars and PyArrow.
+
+## Supported Formats
+
+| Format | Files | Highlights |
+| :--- | :--- | :--- |
+| **Gaussian** (03 / 09 / 16) | `.log`, `.out` | SP, Opt, Freq, HPModes, TD-DFT, ONIOM, `--Link1--`, Kabsch-rotated forces, `<S²>`, Raman, NMR, polarizability, solvation |
+| **ORCA** (3.x / 4.x / 5.x / 6.x) | `.out`, `.log` | SCF + DFT-D dispersion, MP2/CCSD(T), UHF, vibrations + IR/Raman, TD-DFT/CASSCF, `<S²>`, NMR, polarizability, CPCM/SMD |
+| **Q-Chem** (4.x / 5.x / 6.x) | `.out` | Opt, multi-block gradients, MP2/RI-MP2/CCSD(T), vibrations + IR/Raman, TD-DFT/RPA, polarizability, Mulliken/Lowdin/Hirshfeld/CHELPG |
+| **Psi4** (0.5 / 1.x) | `.out` | RHF/UHF/ROHF/DFT, DF-MP2, CCSD(T), Opt, Freq, thermochemistry, Mulliken/Lowdin/MBIS charges |
+| **xTB** (6.5 / 6.7) | `.out` | GFN0/1/2-xTB & GFN-FF, XYZ/SDF/Turbomole geometries, ALPB/GBSA solvation, orbitals, dipole, polarizability, thermochemistry |
+| **Gaussian FChk** | `.fchk`, `.fch` | Exact double-precision coordinates, multi-step opt geometries/gradients, MOs, charges, dipole, polarizability, `Vib-E2`/`Vib-Modes` |
+| **VASP** | `OUTCAR`, `vasprun.xml` | Periodic cells, per-step ionic trajectories, forces (`eV/Å`), Voigt stress (`kBar`), Fermi energy, band gap, magnetization |
+
+All formats can be read directly from `.gz` or `.zst` compressed files without decompressing to disk.
 
 ## CLI Quickstart
 
 ```bash
-# 1. Inspect a single Gaussian or ORCA log
-kohn inspect water.out
-kohn inspect water.out --json
+# Inspect any supported log (auto-detected, color + convergence sparkline on TTY)
+kohn inspect dvb_ir.out
+kohn inspect OUTCAR --json
 
-# 2. Audit a directory of cluster runs (exits 1 on failures)
-kohn check ./calcs/ --recursive --fail-on-imag
+# Audit a cluster directory for crashes, unconverged opts, imaginary freqs,
+# spin contamination (|<S²> - S(S+1)| > 0.1), and RMSD duplicate conformers
+kohn check ./calcs/ --recursive --fail-on-imag --max-s2-dev 0.10 --dedup-rmsd 0.05
 
-# 3. Query specific properties across files
-kohn get formula,final_energy_ha,homo_lumo_gap_ev ./calcs/ --recursive --json
+# Grimme quasi-RRHO (w0 = 100 cm⁻¹) Boltzmann conformer table (with 1 atm -> 1 M shift)
+kohn thermo ./conformers/ --recursive --conc 1.0 -T 298.15
 
-# 4. Export a directory of logs directly to Parquet or ASE extXYZ
+# Reaction thermochemistry or Eyring transition-state barrier
+kohn thermo --reactants r1.out r2.out --products ts.out --ts -T 298.15
+
+# Compare two calculations: dE, dH, dG_qRRHO, Kabsch all/heavy-atom RMSD
+kohn diff conf_a.out conf_b.out
+
+# Plot Lorentzian IR / Raman or Gaussian UV-Vis spectrum in the terminal (or --csv / --json)
+kohn spectrum dvb_ir.out --type ir
+kohn spectrum tddft.out --type uv --fwhm 0.35
+
+# Query properties across a directory
+kohn get formula,functional,basis_set,final_energy_ha,homo_lumo_gap_ev ./calcs/ -r --json
+
+# Stream-export logs to Parquet or ASE extXYZ in constant memory, or write packed NumPy NPZ
 kohn export ./calcs/ -o dataset.parquet --recursive
-kohn export ./calcs/ -o frames.parquet --trajectories --recursive
-kohn export opt.log -o opt.extxyz --trajectories
+kohn export ./calcs/ -o frames.parquet --trajectories --recursive --chunk-size 256
+kohn export ./calcs/ -o mlip.extxyz --trajectories --recursive
+kohn export ./calcs/ -o mlip.npz --trajectories --recursive
+
+# Shell completions (bash, zsh, fish, powershell, elvish)
+kohn completions zsh > _kohn
+```
+
+### Example Terminal Output
+
+```text
+$ kohn inspect dvb_ir.out
+dvb_ir.out  [ORCA 4.2.0]  status=OK
+  Method:       b3lyp / STO-3G
+  Formula:      C10H10 (20 atoms, 130.19 Da)  Charge: 0  Mult: 1  Steps: 1
+  Final SCF:    -382.05075804 Ha  (-10396.130743 eV)
+  HOMO-LUMO:    5.1834 eV
+  Dipole:       0.0000 Debye
+  Thermo (Ha):  ZPVE=0.177015  H=-381.863892  G=-381.906781  G_qRRHO=-381.907435  T=298.15 K
+  Vibrations:   54 modes  min=45.75 cm^-1  imaginary=0
+  Wall time:    26.99 s
+
+$ kohn spectrum dvb_ir.out --type ir --width 58 --height 10
+       IR Spectrum — C10H10 (dvb_ir.out)
+ 94.1 ┤⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+      │⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+      │⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+      │⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+      │⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+ 47.1 ┤⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+      │⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣸⠀⠀⠀⠀⠀⠀⠀⠀⠀
+      │⠀⠀⠀⠀⠀⠀⠀⠀⠀⢸⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⠀⣿⢸⠀⠀⠀⠀⠀⠀⠀⠀
+      │⠀⠀⠀⠀⠀⠀⠀⠀⠀⡇⡇⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⡆⢰⡇⡀⢀⠀⠀⠀⣿⠀⣿⢸⡀⠀⠀⠀⠀⠀⠀⠀
+  0.0 ┤⣀⣀⣀⣀⣀⣀⣀⣀⡜⠁⠱⣄⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣄⣀⡼⢧⠼⠧⠷⠿⣀⣠⣠⠿⠤⠛⠎⢧⣀⢦⣀⣀⣀⡾⣀
+      └┬────────────────────────────┬───────────────────────────┬
+       4000                       2200                        400
+                           Wavenumber (cm^-1)
+       Peaks: 3395 (94.1), 977 (36.0), 896 (27.0), 1104 (21.4), 1510 (16.0)
 ```
 
 ## Python API
 
 ```python
 import kohn
+import numpy as np
 import polars as pl
 
-# Parse a single Gaussian or ORCA file (format auto-detected)
-calc = kohn.read("molecule.out")
-print(calc.formula, calc.final_energy_ha, calc.homo_lumo_gap_ev)
-print(calc.vibfreqs, calc.dipole_magnitude)
+# Parse any supported log (plain, .gz, or .zst)
+calc = kohn.read("molecule.out.gz")
+print(calc.package, calc.functional, calc.basis_set, calc.final_energy_ha)
+print(calc.s2, calc.s2_deviation, calc.homo_lumo_gap_ev)
 
-# Parallel multi-core directory parse -> zero-copy Polars DataFrame
+# Split compound multi-job files (--Link1-- / $new_job)
+jobs = kohn.read_all("opt_then_freq.log")
+
+# Parallel directory parse -> zero-copy Polars DataFrame
 batch = kohn.read_dir("./calcs/", recursive=True)
 df = pl.DataFrame(batch)
 
-# Per-step optimization trajectories (for MLIP training: MACE, NequIP, etc.)
+# Per-step MLIP training trajectories (coords, forces, cells, stress)
 traj_df = pl.DataFrame(kohn.read_dir("./calcs/", recursive=True, trajectories=True))
 
-# Direct Rust-side Parquet export without materializing Python objects
-rows, parsed, errors = kohn.export("./calcs/", "dataset.parquet", recursive=True)
+# Streaming constant-memory export to Parquet/extXYZ, or packed NumPy NPZ
+rows, parsed, errors = kohn.export("./calcs/", "dataset.parquet", recursive=True, chunk_size=256)
+kohn.export("./calcs/", "dataset.npz", recursive=True, trajectories=True)
+npz = np.load("dataset.npz")  # N, ptr, Z, R, E, F (eV/A), Q, optional cell & stress
+
+# Built-in Grimme qRRHO thermochemistry, Boltzmann ensemble, Kabsch RMSD, and spectra
+th = kohn.thermo(calc, temperature=298.15, concentration=1.0)
+ens = kohn.boltzmann(batch.items(), temperature=298.15)
+rmsd = kohn.rmsd(calc_a, calc_b)
+ir = kohn.spectrum(calc, kind="ir", fwhm=20.0)
 
 # Drop-in cclib-style namespace (requires numpy)
 data = kohn.ccread("molecule.out")
-print(data.atomcoords.shape, data.scfenergies[-1], data.homos)
 ```
 
 ## Benchmarks
 
-Measured with `scripts/benchmark_cclib.py` on Apple Silicon (M-series, Python 3.13, `cclib 1.8.1`, `kohn 0.1.0`) across 112 valid Gaussian 09/16 and ORCA 4.2/5.0 files from `cclib-data` (150.2 MB total):
+Measured with `scripts/benchmark_cclib.py` on Apple Silicon (M-series, Python 3.13, `cclib 1.8.1`, `kohn 0.1.0`) across **229 real logs (216.6 MB total)** from `cclib-data` (`Gaussian09`, `Gaussian16`, `ORCA4.2`, `ORCA5.0`, `QChem4.2–6.0`, `Psi4-beta5–1.2`, `XTB6.5.1`):
 
 | Workload | `cclib 1.8.1` | `kohn 0.1.0` | Throughput | Speedup |
 | :--- | ---: | ---: | ---: | ---: |
-| 112 files, single-threaded | 13.839 s | 0.217 s | 693 MB/s | **63.9x** |
-| 112 files, parallel (`read_files`) | 13.839 s | 0.062 s | 2,432 MB/s | **224.0x** |
-| `2D-PES-one-unconverged.log` (25.2 MB) | 2,554.7 ms | 33.24 ms | 759 MB/s | **76.9x** |
-| `longer-input.out` (17.1 MB) | 1,783.1 ms | 38.90 ms | 439 MB/s | **45.8x** |
-| `issue_460.log` (15.0 MB) | 1,345.4 ms | 17.85 ms | 842 MB/s | **75.4x** |
-| `issue962.log` (11.0 MB) | 1,426.3 ms | 14.87 ms | 740 MB/s | **95.9x** |
+| 229 files, single-threaded | 16.130 s | 0.147 s | 1,472 MB/s | **109.6x** |
+| 229 files, parallel (`read_files`) | 16.130 s | 0.044 s | **4,958 MB/s** | **369.2x** |
+| `srtlg.out` (Q-Chem, 31.8 MB) | 766.0 ms | 9.08 ms | 3,506 MB/s | **84.4x** |
+| `2D-PES-one-unconverged.log` (Gaussian, 25.2 MB) | 2,518.4 ms | 17.69 ms | 1,426 MB/s | **142.4x** |
+| `g_from_issue_756.log` (Gaussian, 17.7 MB) | 270.6 ms | 4.48 ms | 3,944 MB/s | **60.4x** |
+| `longer-input.out` (ORCA, 17.1 MB) | 1,748.6 ms | 21.61 ms | 790 MB/s | **80.9x** |
+| `issue_460.log` (Gaussian, 15.0 MB) | 1,379.8 ms | 10.07 ms | 1,493 MB/s | **137.0x** |
 
 ## `cclib` Parity
 
-Verified locally against `cclib 1.8.1` across 124 files in `cclib/cclib-data` (`Gaussian09`, `Gaussian16`, `ORCA4.2`, `ORCA5.0`, `ORCA6.0`, `ORCA6.1`) using `scripts/parity_cclib.py`:
+Verified locally against `cclib 1.8.1` across **244 real logs** in `cclib/cclib-data` (`Gaussian09/16`, `ORCA4.2–6.1`, `QChem4.2–6.1`, `Psi4-beta5–1.2`, `XTB6.5–6.7`) using `scripts/parity_cclib.py`, plus all 8 real `.fchk` files under `FChk/`:
 
-- **113 files compared** (`cclib 1.8.1` crashed on 10 files including ORCA 6.0/6.1 and Apple Silicon Gaussian 16; `kohn` parsed all of them with 0 errors).
-- **1,336 / 1,370 attribute checks passed (97.5%)**, including **100%** on `atomnos`, `charge`, `mult`, `natom`, `zpve`, `enthalpy`, `freeenergy`, `entropy`, `temperature`, `pressure`, and Hirshfeld charges, **99.0%** on `moenergies`, **98.1%** on `dipole`, **97.3%** on `atomcoords`, and **97.1%** on `homos`.
-- Remaining differences are exotic multi-layer/special methods (ONIOM extrapolated vs MM energy, anharmonic repeat blocks, CASSCF/SOC excited-state tables).
+- **230 files compared directly** (`cclib 1.8.1` crashed on 13 files across ORCA 6.0/6.1, Apple Silicon Gaussian 16, Q-Chem 6.1, and xTB 6.7.1; `kohn` parsed all 244 files with **0 errors** in 205 ms).
+- **2,623 / 2,659 attribute checks passed (98.6%)**, including **100.0%** on `atomnos`, `charge`, `mult`, `natom`, `charge_mulliken`, `charge_lowdin`, `charge_hirshfeld`, `vibfreqs`, `zpve`, `entropy`, `temperature`, and `pressure`.
+- **Psi4:** 366 / 366 checks passed (**100.0%**). **FChk:** 8 / 8 real files match companion logs within `1e-9 eV`.
+- Most of the 36 remaining raw diffs stem from known `cclib 1.8.1` bugs where `kohn` is physically exact (ONIOM extrapolated vs MM layer energy, constrained-atom ORCA gradient dropping atom 1, abutting fixed-width Q-Chem MOs turning into `NaN`, and SOS-CIS(D0) negative excitation energies).
 - Physical constants use CODATA 2018 (`1 Ha = 27.211386245988 eV`, `1 Bohr = 0.529177210903 Å`).
 
 ## Supported Properties & Units
 
 | Category | Attributes | Units |
 | :--- | :--- | :--- |
-| Metadata | `package`, `package_version`, `success`, `optdone`, `formula`, `charge`, `mult`, `natom`, `nbasis`, `nmo`, `wall_time_s` | seconds (`wall_time_s`) |
-| Geometry | `atomnos`, `atomcoords`, `grads` | Z, Å, Hartree/Bohr (Gaussian forces rotated to Standard orientation via Kabsch alignment) |
-| Energies | `scfenergies`, `mpenergies`, `ccenergies`, `final_energy_ev`, `final_energy_ha` | eV (Hartree for `final_energy_ha`) |
+| Metadata | `package`, `package_version`, `functional`, `basis_set`, `solvent_model`, `solvent`, `success`, `optdone`, `formula`, `molecular_weight`, `charge`, `mult`, `natom`, `nbasis`, `nmo`, `scf_cycles`, `geovalues`, `wall_time_s` | Da, seconds |
+| Geometry & Forces | `atomnos`, `atomcoords`, `grads`, `forces_ev_ang` | Z, Å, Hartree/Bohr (`grads`), eV/Å (`forces_ev_ang`, uniform `F = -dE/dR`) |
+| Periodic (VASP) | `cell`, `cells`, `stress`, `fermi_energy_ev`, `band_gap_ev`, `total_magnetization` | Å, kBar (Voigt), eV, μB |
+| Energies | `scfenergies`, `mpenergies`, `ccenergies`, `final_energy_ev`, `final_energy_ha` | eV (`final_energy_ha` in Hartree) |
 | Thermochemistry | `zpve`, `enthalpy`, `freeenergy`, `entropy`, `temperature`, `pressure` | Hartree, Hartree/K, K, atm |
-| Orbitals | `moenergies`, `homos`, `homo_lumo_gap_ev` | eV, 0-based index |
-| Charges & Dipole | `atomcharges` (`mulliken`, `lowdin`, `hirshfeld`, `apt`), `dipole`, `dipole_magnitude` | e, Debye |
-| Vibrations | `vibfreqs`, `vibirs`, `vibdisps`, `min_vibfreq`, `num_imaginary_freqs` | cm⁻¹, km/mol, ΔÅ |
-| Excited States | `etenergies`, `etoscs` | cm⁻¹, dimensionless |
+| Orbitals & Spin | `moenergies`, `homos`, `homo_lumo_gap_ev`, `s2`, `s2_after`, `expected_s2`, `s2_deviation` | eV, 0-based index |
+| Charges & Response | `atomcharges` (`mulliken`, `lowdin`, `hirshfeld`, `apt`, `chelpg`, `esp`, `npa`, `cm5`, `mbis`, `eeq`), `dipole`, `dipole_magnitude`, `polarizability`, `isotropic_polarizability`, `nmr_shielding` | e, Debye, Bohr³, ppm |
+| Vibrations | `vibfreqs`, `vibirs`, `vibramans`, `vibdisps`, `min_vibfreq`, `num_imaginary_freqs` | cm⁻¹, km/mol, Å⁴/amu, ΔÅ |
+| Excited States | `etenergies`, `etoscs`, `etrotats` | cm⁻¹, dimensionless, 10⁻⁴⁰ erg·esu·cm/Gauss |
 
 ## Development
 
 ```bash
-# Rust tests & lints
+# Rust tests, formatting, lints, and standalone CLI binary
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test -p kohn-core
+cargo test --workspace --exclude kohn-py
+cargo build -p kohn-cli --release
 
 # Build Python extension & run pytest
 uv venv

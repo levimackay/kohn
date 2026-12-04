@@ -20,7 +20,27 @@ pub struct BatchOptions {
 
 fn build_globset(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
-    let defaults = ["*.log", "*.out", "*.LOG", "*.OUT"];
+    let defaults = [
+        "*.log",
+        "*.out",
+        "*.LOG",
+        "*.OUT",
+        "*.fchk",
+        "*.fch",
+        "*.log.gz",
+        "*.out.gz",
+        "*.log.zst",
+        "*.out.zst",
+        "*.fchk.gz",
+        "*.fchk.zst",
+        "*.fch.gz",
+        "*.fch.zst",
+        "OUTCAR",
+        "OUTCAR.*",
+        "vasprun.xml",
+        "vasprun.xml.gz",
+        "vasprun.xml.zst",
+    ];
     if patterns.is_empty() {
         for pat in defaults {
             builder.add(Glob::new(pat).map_err(|e| KohnError::Parse(e.to_string()))?);
@@ -41,7 +61,7 @@ fn is_hidden(entry: &walkdir::DirEntry) -> bool {
         .unwrap_or(false)
 }
 
-/// Discover quantum chemistry log files from a mix of files and directories.
+/// Discover quantum chemistry & materials log files from a mix of files and directories.
 /// Results are deduplicated and returned in deterministic lexicographical order.
 pub fn discover_files(inputs: &[PathBuf], opts: &BatchOptions) -> Result<Vec<PathBuf>> {
     let globs = build_globset(&opts.patterns)?;
