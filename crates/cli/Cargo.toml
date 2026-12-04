@@ -1,0 +1,22 @@
+[package]
+name = "kohn-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Fast standalone CLI for Gaussian, ORCA, Q-Chem, Psi4, xTB, FChk, and VASP quantum chemistry logs"
+readme = "../../README.md"
+keywords = ["chemistry", "quantum-chemistry", "gaussian", "orca", "vasp"]
+categories = ["command-line-utilities", "science"]
+
+[[bin]]
+name = "kohn"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+clap_complete.workspace = true
+kohn-core = { version = "0.1.0", path = "../core" }
+serde_json.workspace = true

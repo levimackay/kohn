@@ -98,3 +98,61 @@ fn handles_gaussian_error_termination_gracefully() {
     assert_eq!(calc.scfenergies.as_ref().unwrap().len(), 1);
     assert!(!calc.warnings.is_empty());
 }
+
+#[test]
+fn parses_gaussian_solvation_s2_raman_polar_nmr_and_multijob() {
+    let log = "\
+ Entering Gaussian System, Link 0=g16
+ Gaussian 16:  ES64L-G16RevC.01  3-Jul-2019
+ --------------------------------------------
+ #p uB3LYP/def2TZVP opt freq=raman scrf=(smd,solvent=water) nmr
+ --------------------------------------------
+ Charge =  0 Multiplicity = 2
+                         Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.000000
+      2          1           0        0.000000    0.000000    0.960000
+ ---------------------------------------------------------------------
+ SCF Done:  E(UB3LYP) =  -75.7350000000     A.U. after   11 cycles
+ S**2 before annihilation      .7625,   after      .7501
+ Exact polarizability:  12.500   0.100  11.200   0.000   0.000   9.800
+ Harmonic frequencies (cm**-1), IR intensities (KM/Mole), Raman scattering
+ Frequencies --   3680.50
+ IR Inten    --     35.20
+ Raman Activ --     48.90
+      1  O    Isotropic =   315.4200   Anisotropy =    42.1000
+      2  H    Isotropic =    31.8500   Anisotropy =     8.2000
+ Normal termination of Gaussian 16 at Fri Dec  4 12:00:00 2026.
+ Entering Link 1 = /usr/local/g16/l1.exe
+ --------------------------------------------
+ #p B3LYP/6-31G(d) sp
+ --------------------------------------------
+ Charge =  0 Multiplicity = 1
+ SCF Done:  E(RB3LYP) =  -75.7400000000     A.U. after    6 cycles
+ Normal termination of Gaussian 16 at Fri Dec  4 12:00:05 2026.
+";
+    let jobs = kohn_core::parse_all_bytes(log.as_bytes(), None).unwrap();
+    assert_eq!(jobs.len(), 2);
+
+    let j0 = &jobs[0];
+    assert_eq!(j0.functional.as_deref(), Some("B3LYP"));
+    assert_eq!(j0.basis_set.as_deref(), Some("def2TZVP"));
+    assert_eq!(j0.solvent_model.as_deref(), Some("SMD"));
+    assert_eq!(j0.solvent.as_deref(), Some("water"));
+    assert_eq!(j0.scf_cycles.as_deref(), Some(&[11][..]));
+    assert!((j0.s2.unwrap() - 0.7625).abs() < 1e-6);
+    assert!((j0.s2_after.unwrap() - 0.7501).abs() < 1e-6);
+    assert!((j0.s2_deviation().unwrap() - 0.0125).abs() < 1e-6);
+    assert_eq!(j0.vibramans.as_deref(), Some(&[48.90][..]));
+    assert!((j0.isotropic_polarizability().unwrap() - ((12.5 + 11.2 + 9.8) / 3.0)).abs() < 1e-9);
+    assert_eq!(j0.nmr_shielding.as_deref(), Some(&[315.42, 31.85][..]));
+
+    let j1 = &jobs[1];
+    assert_eq!(j1.charge, Some(0));
+    assert_eq!(j1.mult, Some(1));
+    assert_eq!(j1.scf_cycles.as_deref(), Some(&[6][..]));
+    assert!(j1.success);
+}

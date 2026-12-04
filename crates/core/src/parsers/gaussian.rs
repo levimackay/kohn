@@ -1,7 +1,7 @@
-//! Streaming parser for Gaussian 03 / 09 / 16 output log files.
+//! Whole-buffer SIMD parser for Gaussian 03 / 09 / 16 output log files.
 //!
-//! Uses a single precompiled `AhoCorasick` SIMD automaton so 99%+ of numeric/cycle lines
-//! are rejected in a single pass with zero heap allocations.
+//! Uses a single precompiled `AhoCorasick` SIMD automaton scanning the raw byte buffer directly
+//! so 99%+ of numeric/cycle lines are skipped without line splitting or heap allocation.
 
 use std::io::BufRead;
 use std::sync::OnceLock;
@@ -13,13 +13,12 @@ use crate::kabsch::{apply_rotation, kabsch_rotation};
 use crate::model::{CalcData, Package, ParseWarning, Result};
 use crate::parsers::LogParser;
 use crate::scan::{
-    contains_bytes, find_bytes, parse_fortran_f64, parse_i32, parse_merged_floats, parse_usize,
-    split_ws, trim_ascii, LineScanner,
+    contains_bytes, enclosing_line, find_bytes, parse_fortran_f64, parse_i32, parse_merged_floats,
+    parse_usize, split_ws, trim_ascii, ByteCursor,
 };
 
 pub struct GaussianParser;
 
-// Pattern IDs for the single-pass Aho-Corasick line dispatcher.
 const PAT_G16: usize = 0;
 const PAT_G09: usize = 1;
 const PAT_G03: usize = 2;
@@ -32,39 +31,50 @@ const PAT_INP_ORIENT: usize = 8;
 const PAT_ZMAT_ORIENT: usize = 9;
 const PAT_SCF_DONE: usize = 10;
 const PAT_ONIOM_ENERGY: usize = 11;
-const PAT_EUMP2: usize = 12;
-const PAT_EUMP3: usize = 13;
-const PAT_UMP4: usize = 14;
-const PAT_CCSDT: usize = 15;
-const PAT_CC_CORR: usize = 16;
-const PAT_FORCES: usize = 17;
-const PAT_OPT_TABLE: usize = 18;
-const PAT_OPT_DONE: usize = 19;
-const PAT_OPT_STOP: usize = 20;
-const PAT_POP_SCF: usize = 21;
-const PAT_MO_EIG: usize = 22;
-const PAT_FREQ_HP: usize = 23;
-const PAT_IR_HP: usize = 24;
-const PAT_COORD_ATOM: usize = 25;
-const PAT_FREQ_STD: usize = 26;
-const PAT_IR_STD: usize = 27;
-const PAT_ATOM_AN: usize = 28;
-const PAT_TEMP_PRESS: usize = 29;
-const PAT_ZPVE: usize = 30;
-const PAT_ENTHALPY: usize = 31;
-const PAT_FREE_ENERGY: usize = 32;
-const PAT_MULLIKEN_1: usize = 33;
-const PAT_MULLIKEN_2: usize = 34;
-const PAT_MULLIKEN_3: usize = 35;
-const PAT_LOWDIN: usize = 36;
-const PAT_APT_1: usize = 37;
-const PAT_APT_2: usize = 38;
-const PAT_HIRSHFELD: usize = 39;
-const PAT_DIPOLE: usize = 40;
-const PAT_EXCITED: usize = 41;
-const PAT_ELAPSED: usize = 42;
-const PAT_NORMAL_TERM: usize = 43;
-const PAT_ERROR_TERM: usize = 44;
+const PAT_ONIOM_GEN: usize = 12;
+const PAT_ONIOM_DIPOLE: usize = 13;
+const PAT_EUMP2: usize = 14;
+const PAT_EUMP3: usize = 15;
+const PAT_UMP4: usize = 16;
+const PAT_CCSDT: usize = 17;
+const PAT_CC_CORR: usize = 18;
+const PAT_FORCES: usize = 19;
+const PAT_OPT_TABLE: usize = 20;
+const PAT_OPT_DONE: usize = 21;
+const PAT_OPT_STOP: usize = 22;
+const PAT_POP_SCF: usize = 23;
+const PAT_MO_EIG: usize = 24;
+const PAT_HARMONIC_FREQ: usize = 25;
+const PAT_FREQ_HP: usize = 26;
+const PAT_IR_HP: usize = 27;
+const PAT_COORD_ATOM: usize = 28;
+const PAT_FREQ_STD: usize = 29;
+const PAT_IR_STD: usize = 30;
+const PAT_RAMAN: usize = 31;
+const PAT_ATOM_AN: usize = 32;
+const PAT_TEMP_PRESS: usize = 33;
+const PAT_ZPVE: usize = 34;
+const PAT_ENTHALPY: usize = 35;
+const PAT_FREE_ENERGY: usize = 36;
+const PAT_MULLIKEN_1: usize = 37;
+const PAT_MULLIKEN_2: usize = 38;
+const PAT_MULLIKEN_3: usize = 39;
+const PAT_LOWDIN: usize = 40;
+const PAT_APT_1: usize = 41;
+const PAT_APT_2: usize = 42;
+const PAT_HIRSHFELD: usize = 43;
+const PAT_DIPOLE: usize = 44;
+const PAT_POLAR: usize = 45;
+const PAT_S2: usize = 46;
+const PAT_NMR_ISO: usize = 47;
+const PAT_EXCITED: usize = 48;
+const PAT_ROTATORY: usize = 49;
+const PAT_FRAG_MCBS: usize = 50;
+const PAT_FRAG_FULL: usize = 51;
+const PAT_D2NUMR: usize = 52;
+const PAT_ELAPSED: usize = 53;
+const PAT_NORMAL_TERM: usize = 54;
+const PAT_ERROR_TERM: usize = 55;
 
 static GAUSSIAN_AC: OnceLock<AhoCorasick> = OnceLock::new();
 
@@ -85,39 +95,50 @@ fn gaussian_matcher() -> &'static AhoCorasick {
                 "Z-Matrix orientation:",                              // 9
                 "SCF Done:",                                          // 10
                 "ONIOM: extrapolated energy =",                       // 11
-                "EUMP2 =",                                            // 12
-                "EUMP3=",                                             // 13
-                "UMP4(SDTQ)=",                                        // 14
-                "CCSD(T)=",                                           // 15
-                "Wavefunction amplitudes converged. E(Corr)=",        // 16
-                "Forces (Hartrees/Bohr)",                             // 17
-                "Item               Value     Threshold  Converged?", // 18
-                "Optimization completed.",                            // 19
-                "Optimization stopped.",                              // 20
-                "Population analysis using the SCF density.",         // 21
-                "eigenvalues --",                                     // 22
-                "Frequencies ---",                                    // 23
-                "IR Intensities ---",                                 // 24
-                "Coord Atom Element:",                                // 25
-                "Frequencies --",                                     // 26
-                "IR Inten    --",                                     // 27
-                "Atom  AN",                                           // 28
-                "Kelvin.  Pressure",                                  // 29
-                "Zero-point correction=",                             // 30
-                "Sum of electronic and thermal Enthalpies=",          // 31
-                "Sum of electronic and thermal Free Energies=",       // 32
-                "Mulliken charges:",                                  // 33
-                "Mulliken atomic charges:",                           // 34
-                "Mulliken charges and spin densities:",               // 35
-                "Lowdin Atomic Charges:",                             // 36
-                "APT charges:",                                       // 37
-                "APT atomic charges:",                                // 38
-                "Hirshfeld charges, spin densities, dipoles",         // 39
-                "Dipole moment (field-independent basis, Debye):",    // 40
-                "Excited State",                                      // 41
-                "Elapsed time:",                                      // 42
-                "Normal termination of Gaussian",                     // 43
-                "Error termination",                                  // 44
+                "ONIOM: generating point",                            // 12
+                "ONIOM: Dipole moment (Debye):",                      // 13
+                "EUMP2 =",                                            // 14
+                "EUMP3=",                                             // 15
+                "UMP4(SDTQ)=",                                        // 16
+                "CCSD(T)=",                                           // 17
+                "Wavefunction amplitudes converged. E(Corr)=",        // 18
+                "Forces (Hartrees/Bohr)",                             // 19
+                "Item               Value     Threshold  Converged?", // 20
+                "Optimization completed.",                            // 21
+                "Optimization stopped.",                              // 22
+                "Population analysis using the SCF density.",         // 23
+                "eigenvalues --",                                     // 24
+                "Harmonic frequencies (cm**-1)",                      // 25
+                "Frequencies ---",                                    // 26
+                "IR Intensities ---",                                 // 27
+                "Coord Atom Element:",                                // 28
+                "Frequencies --",                                     // 29
+                "IR Inten    --",                                     // 30
+                "Raman Activ --",                                     // 31
+                "Atom  AN",                                           // 32
+                "Kelvin.  Pressure",                                  // 33
+                "Zero-point correction=",                             // 34
+                "Sum of electronic and thermal Enthalpies=",          // 35
+                "Sum of electronic and thermal Free Energies=",       // 36
+                "Mulliken charges:",                                  // 37
+                "Mulliken atomic charges:",                           // 38
+                "Mulliken charges and spin densities:",               // 39
+                "Lowdin Atomic Charges:",                             // 40
+                "APT charges:",                                       // 41
+                "APT atomic charges:",                                // 42
+                "Hirshfeld charges, spin densities, dipoles",         // 43
+                "Dipole moment (field-independent basis, Debye):",    // 44
+                "Exact polarizability:",                              // 45
+                "S**2 before annihilation",                           // 46
+                "Isotropic =",                                        // 47
+                "Excited State",                                      // 48
+                "Rotatory Strengths (R) in cgs",                      // 49
+                "Fragment guess: doing MCBS calculation",             // 50
+                "Fragment guess: doing full",                         // 51
+                "Re-enter D2Numr:",                                   // 52
+                "Elapsed time:",                                      // 53
+                "Normal termination of Gaussian",                     // 54
+                "Error termination",                                  // 55
             ])
             .expect("static Gaussian AhoCorasick patterns must compile")
     })
@@ -128,9 +149,14 @@ impl LogParser for GaussianParser {
         Package::Gaussian
     }
 
-    fn parse<R: BufRead>(&self, reader: R) -> Result<CalcData> {
+    fn parse<R: BufRead>(&self, mut reader: R) -> Result<CalcData> {
+        let mut buf = Vec::new();
+        reader.read_to_end(&mut buf)?;
+        self.parse_bytes(&buf)
+    }
+
+    fn parse_bytes(&self, bytes: &[u8]) -> Result<CalcData> {
         let ac = gaussian_matcher();
-        let mut sc = LineScanner::new(reader);
         let mut calc = CalcData::new(Package::Gaussian);
 
         let mut std_coords: Vec<Vec<[f64; 3]>> = Vec::new();
@@ -143,6 +169,8 @@ impl LogParser for GaussianParser {
         let mut mpenergies: Vec<Vec<f64>> = Vec::new();
         let mut ccenergies: Vec<f64> = Vec::new();
         let mut pending_ccenergy: Option<f64> = None;
+        let mut scf_cycles: Vec<usize> = Vec::new();
+        let mut geovalues: Vec<[f64; 4]> = Vec::new();
 
         let mut alpha_mo: Vec<f64> = Vec::new();
         let mut beta_mo: Vec<f64> = Vec::new();
@@ -155,67 +183,45 @@ impl LogParser for GaussianParser {
 
         let mut vibfreqs: Vec<f64> = Vec::new();
         let mut vibirs: Vec<f64> = Vec::new();
+        let mut vibramans: Vec<f64> = Vec::new();
         let mut vibdisps: Vec<Vec<[f64; 3]>> = Vec::new();
         let mut vibdisps_hp: Vec<Vec<[f64; 3]>> = Vec::new();
         let mut pending_freq_count: usize = 0;
 
         let mut etenergies: Vec<f64> = Vec::new();
         let mut etoscs: Vec<f64> = Vec::new();
+        let mut etrotats: Vec<f64> = Vec::new();
+        let mut nmr_shielding: Vec<f64> = Vec::new();
 
         let mut opt_converged_checks: usize = 0;
         let mut is_opt = false;
         let mut is_bomd = false;
         let mut is_oniom = false;
-        let mut route_captured = false;
-        let mut wall_time_total = 0.0f64;
-        let mut saw_wall_time = false;
         let mut saw_hpmodes = false;
         let mut in_low_prec_after_hp = false;
+        let mut in_sub_system = false;
+        let mut in_anharm_num = false;
+        let mut wall_time_total = 0.0f64;
+        let mut saw_wall_time = false;
 
-        while let Some(line_slice) = sc.next_line()? {
-            if line_slice.is_empty() {
-                continue;
-            }
+        // Fast prefix scan (first 64 KB) for the Gaussian route section (`#...`).
+        scan_route_prefix(
+            &bytes[..bytes.len().min(65_536)],
+            &mut calc,
+            &mut is_opt,
+            &mut is_bomd,
+            &mut is_oniom,
+            &mut saw_hpmodes,
+        );
 
-            // Route block detection (only before first route is captured).
-            if !route_captured {
-                let t = trim_ascii(line_slice);
-                if t.starts_with(b"#") {
-                    route_captured = true;
-                    let mut route = String::from_utf8_lossy(t).into_owned();
-                    while let Some(next_l) = sc.next_line()? {
-                        let nt = trim_ascii(next_l);
-                        if nt.starts_with(b"---") || nt.is_empty() {
-                            break;
-                        }
-                        route.push(' ');
-                        route.push_str(&String::from_utf8_lossy(nt));
-                    }
-                    let lower = route.to_ascii_lowercase();
-                    if lower.contains("bomd") {
-                        is_bomd = true;
-                    }
-                    if lower.contains(" opt")
-                        || lower.contains("#opt")
-                        || lower.contains("opt=")
-                        || lower.contains("opt(")
-                    {
-                        is_opt = true;
-                    }
-                    if lower.contains("hpmodes") {
-                        saw_hpmodes = true;
-                    }
-                    if lower.contains("oniom") {
-                        is_oniom = true;
-                    }
-                    parse_route_method_basis(&route, &mut calc);
-                    continue;
-                }
-            }
-
-            let Some(m) = ac.find(line_slice) else {
-                continue;
+        let mut cursor = 0usize;
+        while cursor < bytes.len() {
+            let Some(m) = ac.find(&bytes[cursor..]) else {
+                break;
             };
+            let abs_pos = cursor + m.start();
+            let (line_slice, next_line) = enclosing_line(bytes, abs_pos);
+            let mut bc = ByteCursor::from_offset(bytes, next_line);
 
             match m.pattern().as_usize() {
                 PAT_G16 | PAT_G09 | PAT_G03 => {
@@ -235,7 +241,7 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_CHARGE => {
-                    if contains_bytes(line_slice, b"Multiplicity =") {
+                    if !in_sub_system && contains_bytes(line_slice, b"Multiplicity =") {
                         if let Some(pos) = find_bytes(line_slice, b"Charge =") {
                             if let Some(tok) = split_ws(&line_slice[pos + 8..]).next() {
                                 calc.charge = parse_i32(tok);
@@ -250,7 +256,7 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_ALPHA_ELEC => {
-                    if contains_bytes(line_slice, b"beta electrons") {
+                    if !in_sub_system && contains_bytes(line_slice, b"beta electrons") {
                         let toks: Vec<&[u8]> = split_ws(line_slice).collect();
                         if toks.len() >= 6 {
                             fallback_alpha_elec = parse_i32(toks[0]);
@@ -260,25 +266,29 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_BASIS_FUNCS => {
-                    if let Some(tok) = split_ws(line_slice).next() {
-                        if let Some(nb) = parse_usize(tok) {
-                            calc.nbasis = Some(nb);
+                    if !in_sub_system {
+                        if let Some(tok) = split_ws(line_slice).next() {
+                            if let Some(nb) = parse_usize(tok) {
+                                calc.nbasis = Some(nb);
+                            }
                         }
                     }
                 }
 
                 PAT_NBSUSE => {
-                    if let Some(pos) = find_bytes(line_slice, b"NBsUse=") {
-                        if let Some(tok) = split_ws(&line_slice[pos + 7..]).next() {
-                            if let Some(nmo) = parse_usize(tok) {
-                                calc.nmo = Some(nmo);
+                    if !in_sub_system {
+                        if let Some(pos) = find_bytes(line_slice, b"NBsUse=") {
+                            if let Some(tok) = split_ws(&line_slice[pos + 7..]).next() {
+                                if let Some(nmo) = parse_usize(tok) {
+                                    calc.nmo = Some(nmo);
+                                }
                             }
                         }
                     }
                 }
 
                 PAT_STD_ORIENT => {
-                    if let Some((atoms, coords)) = read_orientation_block(&mut sc)? {
+                    if let Some((atoms, coords)) = read_orientation_block(&mut bc) {
                         if calc.atomnos.is_none() && !atoms.is_empty() {
                             calc.natom = Some(atoms.len());
                             calc.atomnos = Some(atoms);
@@ -290,7 +300,7 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_INP_ORIENT => {
-                    if let Some((atoms, coords)) = read_orientation_block(&mut sc)? {
+                    if let Some((atoms, coords)) = read_orientation_block(&mut bc) {
                         if calc.atomnos.is_none() && !atoms.is_empty() {
                             calc.natom = Some(atoms.len());
                             calc.atomnos = Some(atoms);
@@ -302,7 +312,7 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_ZMAT_ORIENT => {
-                    if let Some((atoms, coords)) = read_orientation_block(&mut sc)? {
+                    if let Some((atoms, coords)) = read_orientation_block(&mut bc) {
                         if calc.atomnos.is_none() && !atoms.is_empty() {
                             calc.natom = Some(atoms.len());
                             calc.atomnos = Some(atoms);
@@ -314,7 +324,7 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_SCF_DONE => {
-                    if !is_bomd {
+                    if !is_bomd && !in_sub_system {
                         if let Some(eq_pos) = line_slice.iter().position(|&b| b == b'=') {
                             if let (Some(lp), Some(rp)) = (
                                 find_bytes(&line_slice[..eq_pos], b"E("),
@@ -343,12 +353,27 @@ impl LogParser for GaussianParser {
                                     scfenergies.push(hartree_to_ev(ha));
                                 }
                             }
+                            if let Some(apos) = find_bytes(&line_slice[eq_pos..], b"after") {
+                                if let Some(ctok) =
+                                    split_ws(&line_slice[eq_pos + apos + 5..]).next()
+                                {
+                                    if let Some(cyc) = parse_usize(ctok) {
+                                        scf_cycles.push(cyc);
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
+                PAT_ONIOM_GEN => {
+                    is_oniom = true;
+                    in_sub_system = contains_bytes(line_slice, b"model system");
+                }
+
                 PAT_ONIOM_ENERGY => {
                     is_oniom = true;
+                    in_sub_system = false;
                     if let Some(eq_pos) = line_slice.iter().position(|&b| b == b'=') {
                         if let Some(tok) = split_ws(&line_slice[eq_pos + 1..]).next() {
                             if let Some(ha) = parse_fortran_f64(tok) {
@@ -358,22 +383,34 @@ impl LogParser for GaussianParser {
                     }
                 }
 
+                PAT_ONIOM_DIPOLE => {
+                    if let Some(next_l) = bc.next_line() {
+                        if let Some(dip) = parse_gaussian_dipole(next_l) {
+                            calc.dipole = Some(dip);
+                        }
+                    }
+                }
+
                 PAT_EUMP2 => {
-                    if let Some(pos) = find_bytes(line_slice, b"EUMP2 =") {
-                        if let Some(tok) = split_ws(&line_slice[pos + 7..]).next() {
-                            if let Some(ha) = parse_fortran_f64(tok) {
-                                mpenergies.push(vec![hartree_to_ev(ha)]);
+                    if !in_sub_system {
+                        if let Some(pos) = find_bytes(line_slice, b"EUMP2 =") {
+                            if let Some(tok) = split_ws(&line_slice[pos + 7..]).next() {
+                                if let Some(ha) = parse_fortran_f64(tok) {
+                                    mpenergies.push(vec![hartree_to_ev(ha)]);
+                                }
                             }
                         }
                     }
                 }
 
                 PAT_EUMP3 => {
-                    if let Some(pos) = find_bytes(line_slice, b"EUMP3=") {
-                        if let Some(tok) = split_ws(&line_slice[pos + 6..]).next() {
-                            if let Some(ha) = parse_fortran_f64(tok) {
-                                if let Some(last) = mpenergies.last_mut() {
-                                    last.push(hartree_to_ev(ha));
+                    if !in_sub_system {
+                        if let Some(pos) = find_bytes(line_slice, b"EUMP3=") {
+                            if let Some(tok) = split_ws(&line_slice[pos + 6..]).next() {
+                                if let Some(ha) = parse_fortran_f64(tok) {
+                                    if let Some(last) = mpenergies.last_mut() {
+                                        last.push(hartree_to_ev(ha));
+                                    }
                                 }
                             }
                         }
@@ -381,11 +418,13 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_UMP4 => {
-                    if let Some(pos) = find_bytes(line_slice, b"UMP4(SDTQ)=") {
-                        if let Some(tok) = split_ws(&line_slice[pos + 11..]).next() {
-                            if let Some(ha) = parse_fortran_f64(tok) {
-                                if let Some(last) = mpenergies.last_mut() {
-                                    last.push(hartree_to_ev(ha));
+                    if !in_sub_system {
+                        if let Some(pos) = find_bytes(line_slice, b"UMP4(SDTQ)=") {
+                            if let Some(tok) = split_ws(&line_slice[pos + 11..]).next() {
+                                if let Some(ha) = parse_fortran_f64(tok) {
+                                    if let Some(last) = mpenergies.last_mut() {
+                                        last.push(hartree_to_ev(ha));
+                                    }
                                 }
                             }
                         }
@@ -393,29 +432,32 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_CCSDT => {
-                    if let Some(pos) = find_bytes(line_slice, b"CCSD(T)=") {
-                        if let Some(tok) = split_ws(&line_slice[pos + 8..]).next() {
-                            if let Some(ha) = parse_fortran_f64(tok) {
-                                pending_ccenergy = Some(ha);
+                    if !in_sub_system {
+                        if let Some(pos) = find_bytes(line_slice, b"CCSD(T)=") {
+                            if let Some(tok) = split_ws(&line_slice[pos + 8..]).next() {
+                                if let Some(ha) = parse_fortran_f64(tok) {
+                                    pending_ccenergy = Some(ha);
+                                }
                             }
                         }
                     }
                 }
 
                 PAT_CC_CORR => {
-                    if let Some(pos) = find_bytes(line_slice, b"E(Corr)=") {
-                        if let Some(tok) = split_ws(&line_slice[pos + 8..]).next() {
-                            if let Some(ha) = parse_fortran_f64(tok) {
-                                pending_ccenergy = Some(ha);
+                    if !in_sub_system {
+                        if let Some(pos) = find_bytes(line_slice, b"E(Corr)=") {
+                            if let Some(tok) = split_ws(&line_slice[pos + 8..]).next() {
+                                if let Some(ha) = parse_fortran_f64(tok) {
+                                    pending_ccenergy = Some(ha);
+                                }
                             }
                         }
                     }
                 }
 
                 PAT_FORCES => {
-                    if !is_bomd {
-                        if let Some(forces) = read_forces_block(&mut sc)? {
-                            // In ONIOM runs, ignore model-layer force blocks with fewer atoms than natom.
+                    if !is_bomd && !in_anharm_num {
+                        if let Some(forces) = read_forces_block(&mut bc) {
                             if calc.natom.is_none_or(|n| forces.len() == n) {
                                 raw_grads.push(forces);
                             }
@@ -427,14 +469,26 @@ impl LogParser for GaussianParser {
                     is_opt = true;
                     opt_converged_checks += 1;
                     let mut all_yes = true;
-                    for _ in 0..4 {
-                        if let Some(cl) = sc.next_line()? {
-                            if let Some(last_tok) = split_ws(cl).last() {
+                    let mut vals = [f64::NAN; 4];
+                    let mut got_vals = 0usize;
+                    for slot in &mut vals {
+                        if let Some(cl) = bc.next_line() {
+                            let toks: Vec<&[u8]> = split_ws(cl).collect();
+                            if let Some(&last_tok) = toks.last() {
                                 if last_tok != b"YES" {
                                     all_yes = false;
                                 }
                             }
+                            if toks.len() >= 4 {
+                                if let Some(v) = parse_fortran_f64(toks[toks.len() - 3]) {
+                                    *slot = v;
+                                    got_vals += 1;
+                                }
+                            }
                         }
+                    }
+                    if got_vals == 4 {
+                        geovalues.push(vals);
                     }
                     if all_yes {
                         calc.optdone = Some(true);
@@ -455,71 +509,100 @@ impl LogParser for GaussianParser {
                     }
                 }
 
+                PAT_FRAG_MCBS => {
+                    in_sub_system = true;
+                }
+
+                PAT_FRAG_FULL => {
+                    in_sub_system = false;
+                }
+
+                PAT_D2NUMR => {
+                    in_anharm_num = true;
+                }
+
                 PAT_POP_SCF => {
-                    alpha_mo.clear();
-                    beta_mo.clear();
-                    alpha_homo = None;
-                    beta_homo = None;
-                    mo_saw_virt_or_beta = false;
+                    if !in_sub_system {
+                        alpha_mo.clear();
+                        beta_mo.clear();
+                        alpha_homo = None;
+                        beta_homo = None;
+                        mo_saw_virt_or_beta = false;
+                    }
                 }
 
                 PAT_MO_EIG => {
-                    let is_alpha = contains_bytes(line_slice, b"Alpha");
-                    let is_beta = contains_bytes(line_slice, b"Beta");
-                    let is_occ = contains_bytes(line_slice, b"occ.");
-                    let is_virt = contains_bytes(line_slice, b"virt.");
+                    if !in_sub_system {
+                        let is_alpha = contains_bytes(line_slice, b"Alpha");
+                        let is_beta = contains_bytes(line_slice, b"Beta");
+                        let is_occ = contains_bytes(line_slice, b"occ.");
+                        let is_virt = contains_bytes(line_slice, b"virt.");
 
-                    if is_alpha && is_occ {
-                        if mo_saw_virt_or_beta {
-                            // Start of a fresh MO block (e.g., subsequent opt/freq step): keep latest only.
-                            alpha_mo.clear();
-                            beta_mo.clear();
-                            alpha_homo = None;
-                            beta_homo = None;
-                            mo_saw_virt_or_beta = false;
+                        if is_alpha && is_occ {
+                            if mo_saw_virt_or_beta {
+                                alpha_mo.clear();
+                                beta_mo.clear();
+                                alpha_homo = None;
+                                beta_homo = None;
+                                mo_saw_virt_or_beta = false;
+                            }
+                            if let Some(pos) = find_bytes(line_slice, b"--") {
+                                let start = alpha_mo.len();
+                                parse_merged_floats(&line_slice[pos + 2..], &mut alpha_mo);
+                                for v in &mut alpha_mo[start..] {
+                                    *v = hartree_to_ev(*v);
+                                }
+                                if !alpha_mo.is_empty() {
+                                    alpha_homo = Some(alpha_mo.len() as i32 - 1);
+                                }
+                            }
+                        } else if is_alpha && is_virt {
+                            mo_saw_virt_or_beta = true;
+                            if let Some(pos) = find_bytes(line_slice, b"--") {
+                                let start = alpha_mo.len();
+                                parse_merged_floats(&line_slice[pos + 2..], &mut alpha_mo);
+                                for v in &mut alpha_mo[start..] {
+                                    *v = hartree_to_ev(*v);
+                                }
+                            }
+                        } else if is_beta && is_occ {
+                            is_unrestricted = true;
+                            mo_saw_virt_or_beta = true;
+                            if let Some(pos) = find_bytes(line_slice, b"--") {
+                                let start = beta_mo.len();
+                                parse_merged_floats(&line_slice[pos + 2..], &mut beta_mo);
+                                for v in &mut beta_mo[start..] {
+                                    *v = hartree_to_ev(*v);
+                                }
+                                if !beta_mo.is_empty() {
+                                    beta_homo = Some(beta_mo.len() as i32 - 1);
+                                }
+                            }
+                        } else if is_beta && is_virt {
+                            is_unrestricted = true;
+                            mo_saw_virt_or_beta = true;
+                            if let Some(pos) = find_bytes(line_slice, b"--") {
+                                let start = beta_mo.len();
+                                parse_merged_floats(&line_slice[pos + 2..], &mut beta_mo);
+                                for v in &mut beta_mo[start..] {
+                                    *v = hartree_to_ev(*v);
+                                }
+                            }
                         }
-                        if let Some(pos) = find_bytes(line_slice, b"--") {
-                            let start = alpha_mo.len();
-                            parse_merged_floats(&line_slice[pos + 2..], &mut alpha_mo);
-                            for v in &mut alpha_mo[start..] {
-                                *v = hartree_to_ev(*v);
-                            }
-                            if !alpha_mo.is_empty() {
-                                alpha_homo = Some(alpha_mo.len() as i32 - 1);
-                            }
-                        }
-                    } else if is_alpha && is_virt {
-                        mo_saw_virt_or_beta = true;
-                        if let Some(pos) = find_bytes(line_slice, b"--") {
-                            let start = alpha_mo.len();
-                            parse_merged_floats(&line_slice[pos + 2..], &mut alpha_mo);
-                            for v in &mut alpha_mo[start..] {
-                                *v = hartree_to_ev(*v);
-                            }
-                        }
-                    } else if is_beta && is_occ {
-                        is_unrestricted = true;
-                        mo_saw_virt_or_beta = true;
-                        if let Some(pos) = find_bytes(line_slice, b"--") {
-                            let start = beta_mo.len();
-                            parse_merged_floats(&line_slice[pos + 2..], &mut beta_mo);
-                            for v in &mut beta_mo[start..] {
-                                *v = hartree_to_ev(*v);
-                            }
-                            if !beta_mo.is_empty() {
-                                beta_homo = Some(beta_mo.len() as i32 - 1);
-                            }
-                        }
-                    } else if is_beta && is_virt {
-                        is_unrestricted = true;
-                        mo_saw_virt_or_beta = true;
-                        if let Some(pos) = find_bytes(line_slice, b"--") {
-                            let start = beta_mo.len();
-                            parse_merged_floats(&line_slice[pos + 2..], &mut beta_mo);
-                            for v in &mut beta_mo[start..] {
-                                *v = hartree_to_ev(*v);
-                            }
-                        }
+                    }
+                }
+
+                PAT_HARMONIC_FREQ => {
+                    in_anharm_num = false;
+                    // Entering a fresh harmonic frequencies section (overwrites any earlier hindered-rotor
+                    // or preliminary freq printouts unless HPModes already ran for this section).
+                    if vibdisps_hp.is_empty() {
+                        vibfreqs.clear();
+                        vibirs.clear();
+                        vibramans.clear();
+                        vibdisps.clear();
+                        saw_hpmodes = false;
+                        in_low_prec_after_hp = false;
                     }
                 }
 
@@ -542,7 +625,7 @@ impl LogParser for GaussianParser {
                 PAT_COORD_ATOM => {
                     if pending_freq_count > 0 {
                         if let Some(natom) = calc.natom {
-                            let modes = read_hpmodes_block(&mut sc, natom, pending_freq_count)?;
+                            let modes = read_hpmodes_block(&mut bc, natom, pending_freq_count);
                             vibdisps_hp.extend(modes);
                         }
                     }
@@ -551,30 +634,40 @@ impl LogParser for GaussianParser {
                 PAT_FREQ_STD => {
                     if saw_hpmodes && !vibdisps_hp.is_empty() {
                         in_low_prec_after_hp = true;
-                    } else if let Some(pos) = find_bytes(line_slice, b"--") {
-                        let mut vals = Vec::new();
-                        parse_merged_floats(&line_slice[pos + 2..], &mut vals);
-                        pending_freq_count = vals.len();
-                        vibfreqs.extend(vals);
+                    } else if !in_anharm_num {
+                        if let Some(pos) = find_bytes(line_slice, b"--") {
+                            let mut vals = Vec::new();
+                            parse_merged_floats(&line_slice[pos + 2..], &mut vals);
+                            pending_freq_count = vals.len();
+                            vibfreqs.extend(vals);
+                        }
                     }
                 }
 
                 PAT_IR_STD => {
-                    if !in_low_prec_after_hp {
+                    if !in_low_prec_after_hp && !in_anharm_num {
                         if let Some(pos) = find_bytes(line_slice, b"--") {
                             parse_merged_floats(&line_slice[pos + 2..], &mut vibirs);
                         }
                     }
                 }
 
+                PAT_RAMAN => {
+                    if !in_low_prec_after_hp && !in_anharm_num {
+                        if let Some(pos) = find_bytes(line_slice, b"--") {
+                            parse_merged_floats(&line_slice[pos + 2..], &mut vibramans);
+                        }
+                    }
+                }
+
                 PAT_ATOM_AN => {
                     if !in_low_prec_after_hp
+                        && !in_anharm_num
                         && contains_bytes(line_slice, b"X      Y      Z")
                         && pending_freq_count > 0
                     {
                         if let Some(natom) = calc.natom {
-                            let modes =
-                                read_std_vibdisps_block(&mut sc, natom, pending_freq_count)?;
+                            let modes = read_std_vibdisps_block(&mut bc, natom, pending_freq_count);
                             vibdisps.extend(modes);
                         }
                     }
@@ -622,9 +715,9 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_MULLIKEN_1 | PAT_MULLIKEN_2 | PAT_MULLIKEN_3 => {
-                    if !contains_bytes(line_slice, b"summed into heavy") {
+                    if !in_sub_system && !contains_bytes(line_slice, b"summed into heavy") {
                         if let Some(natom) = calc.natom {
-                            if let Some(charges) = read_gaussian_charges(&mut sc, natom)? {
+                            if let Some(charges) = read_gaussian_charges(&mut bc, natom) {
                                 calc.atomcharges.insert("mulliken".to_string(), charges);
                             }
                         }
@@ -632,9 +725,9 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_LOWDIN => {
-                    if !contains_bytes(line_slice, b"summed into heavy") {
+                    if !in_sub_system && !contains_bytes(line_slice, b"summed into heavy") {
                         if let Some(natom) = calc.natom {
-                            if let Some(charges) = read_gaussian_charges(&mut sc, natom)? {
+                            if let Some(charges) = read_gaussian_charges(&mut bc, natom) {
                                 calc.atomcharges.insert("lowdin".to_string(), charges);
                             }
                         }
@@ -642,9 +735,9 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_APT_1 | PAT_APT_2 => {
-                    if !contains_bytes(line_slice, b"summed into heavy") {
+                    if !in_sub_system && !contains_bytes(line_slice, b"summed into heavy") {
                         if let Some(natom) = calc.natom {
-                            if let Some(charges) = read_gaussian_charges(&mut sc, natom)? {
+                            if let Some(charges) = read_gaussian_charges(&mut bc, natom) {
                                 calc.atomcharges.insert("apt".to_string(), charges);
                             }
                         }
@@ -652,17 +745,73 @@ impl LogParser for GaussianParser {
                 }
 
                 PAT_HIRSHFELD => {
-                    if let Some(natom) = calc.natom {
-                        if let Some(charges) = read_gaussian_charges(&mut sc, natom)? {
-                            calc.atomcharges.insert("hirshfeld".to_string(), charges);
+                    if !in_sub_system {
+                        if let Some(natom) = calc.natom {
+                            if let Some(charges) = read_gaussian_charges(&mut bc, natom) {
+                                calc.atomcharges.insert("hirshfeld".to_string(), charges);
+                            }
                         }
                     }
                 }
 
                 PAT_DIPOLE => {
-                    if let Some(next_l) = sc.next_line()? {
-                        if let Some(dip) = parse_gaussian_dipole(next_l) {
-                            calc.dipole = Some(dip);
+                    if !in_sub_system {
+                        if let Some(next_l) = bc.next_line() {
+                            if let Some(dip) = parse_gaussian_dipole(next_l) {
+                                calc.dipole = Some(dip);
+                            }
+                        }
+                    }
+                }
+
+                PAT_POLAR => {
+                    if let Some(pos) = find_bytes(line_slice, b"Exact polarizability:") {
+                        let mut vals = Vec::new();
+                        parse_merged_floats(&line_slice[pos + 21..], &mut vals);
+                        if vals.len() >= 6 {
+                            let [xx, xy, yy, xz, yz, zz] =
+                                [vals[0], vals[1], vals[2], vals[3], vals[4], vals[5]];
+                            calc.polarizability = Some([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]]);
+                        }
+                    }
+                }
+
+                PAT_S2 => {
+                    if !in_sub_system {
+                        if let Some(pos) = find_bytes(line_slice, b"annihilation") {
+                            let toks: Vec<&[u8]> = split_ws(&line_slice[pos + 12..]).collect();
+                            if let Some(&first) = toks.first() {
+                                let clean = first.strip_suffix(b",").unwrap_or(first);
+                                if let Some(v) = parse_fortran_f64(clean) {
+                                    calc.s2 = Some(v);
+                                }
+                            }
+                            for w in toks.windows(2) {
+                                if w[0] == b"after" {
+                                    if let Some(v) = parse_fortran_f64(w[1]) {
+                                        calc.s2_after = Some(v);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                PAT_NMR_ISO => {
+                    if !in_sub_system && contains_bytes(line_slice, b"Anisotropy =") {
+                        // Reset when atom 1 starts a fresh NMR shielding table.
+                        let toks: Vec<&[u8]> = split_ws(line_slice).collect();
+                        if toks.first().and_then(|t| parse_usize(t)) == Some(1)
+                            && !nmr_shielding.is_empty()
+                        {
+                            nmr_shielding.clear();
+                        }
+                        if let Some(pos) = find_bytes(line_slice, b"Isotropic =") {
+                            if let Some(tok) = split_ws(&line_slice[pos + 11..]).next() {
+                                if let Some(iso) = parse_fortran_f64(tok) {
+                                    nmr_shielding.push(iso);
+                                }
+                            }
                         }
                     }
                 }
@@ -671,7 +820,6 @@ impl LogParser for GaussianParser {
                     if line_slice.contains(&b':') {
                         if let Some((state_idx, ev, osc)) = parse_gaussian_excited_state(line_slice)
                         {
-                            // In TD-DFT geometry optimizations, reset on each new Excited State 1 block.
                             if state_idx == 1 && !etenergies.is_empty() {
                                 etenergies.clear();
                                 etoscs.clear();
@@ -679,6 +827,13 @@ impl LogParser for GaussianParser {
                             etenergies.push(ev_to_wavenumber(ev));
                             etoscs.push(osc);
                         }
+                    }
+                }
+
+                PAT_ROTATORY => {
+                    let rots = read_gaussian_rotatory(&mut bc);
+                    if !rots.is_empty() {
+                        etrotats = rots;
                     }
                 }
 
@@ -696,12 +851,13 @@ impl LogParser for GaussianParser {
                 PAT_ERROR_TERM => {
                     calc.success = false;
                     let msg = String::from_utf8_lossy(trim_ascii(line_slice)).into_owned();
-                    calc.warnings
-                        .push(ParseWarning::new(Some(sc.line_number()), msg));
+                    calc.warnings.push(ParseWarning::new(None, msg));
                 }
 
                 _ => {}
             }
+
+            cursor = bc.pos();
         }
 
         // --- Finalize parsed attributes matching cclib conventions ---
@@ -768,6 +924,12 @@ impl LogParser for GaussianParser {
         if !ccenergies.is_empty() {
             calc.ccenergies = Some(ccenergies);
         }
+        if !scf_cycles.is_empty() {
+            calc.scf_cycles = Some(scf_cycles);
+        }
+        if !geovalues.is_empty() {
+            calc.geovalues = Some(geovalues);
+        }
 
         if !alpha_mo.is_empty() {
             let nmo = alpha_mo.len();
@@ -803,6 +965,9 @@ impl LogParser for GaussianParser {
         if !vibirs.is_empty() {
             calc.vibirs = Some(vibirs);
         }
+        if !vibramans.is_empty() {
+            calc.vibramans = Some(vibramans);
+        }
         if !vibdisps_hp.is_empty() {
             calc.vibdisps = Some(vibdisps_hp);
         } else if !vibdisps.is_empty() {
@@ -814,6 +979,12 @@ impl LogParser for GaussianParser {
         }
         if !etoscs.is_empty() {
             calc.etoscs = Some(etoscs);
+        }
+        if !etrotats.is_empty() {
+            calc.etrotats = Some(etrotats);
+        }
+        if !nmr_shielding.is_empty() {
+            calc.nmr_shielding = Some(nmr_shielding);
         }
 
         if let (Some(h), Some(g), Some(t)) = (calc.enthalpy, calc.freeenergy, calc.temperature) {
@@ -830,6 +1001,51 @@ impl LogParser for GaussianParser {
     }
 }
 
+fn scan_route_prefix(
+    prefix: &[u8],
+    calc: &mut CalcData,
+    is_opt: &mut bool,
+    is_bomd: &mut bool,
+    is_oniom: &mut bool,
+    saw_hpmodes: &mut bool,
+) {
+    let mut bc = ByteCursor::new(prefix);
+    while let Some(line) = bc.next_line() {
+        let t = trim_ascii(line);
+        if t.starts_with(b"#") {
+            let mut route = String::from_utf8_lossy(t).into_owned();
+            while let Some(next_l) = bc.next_line() {
+                let nt = trim_ascii(next_l);
+                if nt.starts_with(b"---") || nt.is_empty() {
+                    break;
+                }
+                route.push(' ');
+                route.push_str(&String::from_utf8_lossy(nt));
+            }
+            let lower = route.to_ascii_lowercase();
+            if lower.contains("bomd") {
+                *is_bomd = true;
+            }
+            if lower.contains(" opt")
+                || lower.contains("#opt")
+                || lower.contains("opt=")
+                || lower.contains("opt(")
+            {
+                *is_opt = true;
+            }
+            if lower.contains("hpmodes") {
+                *saw_hpmodes = true;
+            }
+            if lower.contains("oniom") {
+                *is_oniom = true;
+            }
+            parse_route_method_basis(&route, calc);
+            parse_route_solvation(&route, calc);
+            return;
+        }
+    }
+}
+
 fn parse_route_method_basis(route: &str, calc: &mut CalcData) {
     for tok in route.split_whitespace() {
         if let Some((left, right)) = tok.split_once('/') {
@@ -840,11 +1056,15 @@ fn parse_route_method_basis(route: &str, calc: &mut CalcData) {
             let basis = right.trim_end_matches([',', ';']);
             if !method.is_empty() && !basis.is_empty() && !method.contains('=') {
                 if calc.functional.is_none() {
-                    let cleaned = method
-                        .strip_prefix("RO")
-                        .or_else(|| method.strip_prefix('R'))
-                        .or_else(|| method.strip_prefix('U'))
-                        .unwrap_or(method);
+                    let lower = method.to_ascii_lowercase();
+                    let cleaned = if lower.starts_with("ro") && method.len() > 2 {
+                        &method[2..]
+                    } else if (lower.starts_with('r') || lower.starts_with('u')) && method.len() > 1
+                    {
+                        &method[1..]
+                    } else {
+                        method
+                    };
                     calc.functional = Some(cleaned.to_string());
                 }
                 if calc.basis_set.is_none() {
@@ -856,19 +1076,67 @@ fn parse_route_method_basis(route: &str, calc: &mut CalcData) {
     }
 }
 
+fn parse_route_solvation(route: &str, calc: &mut CalcData) {
+    let lower = route.to_ascii_lowercase();
+    let Some(pos) = lower.find("scrf") else {
+        return;
+    };
+    let tail = &route[pos..];
+    let inner = if let Some(lp) = tail.find('(') {
+        if let Some(rp) = tail[lp + 1..].find(')') {
+            &tail[lp + 1..lp + 1 + rp]
+        } else {
+            &tail[lp + 1..]
+        }
+    } else if let Some(eq) = tail.find('=') {
+        tail[eq + 1..].split_whitespace().next().unwrap_or("")
+    } else {
+        ""
+    };
+
+    let mut model = "PCM";
+    let mut solvent: Option<String> = None;
+    for part in inner
+        .split([',', ' '])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let pl = part.to_ascii_lowercase();
+        if pl == "smd" {
+            model = "SMD";
+        } else if pl == "cpcm" {
+            model = "CPCM";
+        } else if pl == "iefpcm" {
+            model = "IEFPCM";
+        } else if pl == "pcm" {
+            model = "PCM";
+        } else if let Some(sol) = pl.strip_prefix("solvent=") {
+            let orig_idx = part.find('=').map(|i| i + 1).unwrap_or(0);
+            let s = part[orig_idx..].trim();
+            if !s.is_empty() {
+                solvent = Some(s.to_string());
+            } else if !sol.is_empty() {
+                solvent = Some(sol.to_string());
+            }
+        }
+    }
+    calc.solvent_model = Some(model.to_string());
+    if solvent.is_some() {
+        calc.solvent = solvent;
+    }
+}
+
 type OrientationBlock = (Vec<i32>, Vec<[f64; 3]>);
 
-fn read_orientation_block<R: BufRead>(sc: &mut LineScanner<R>) -> Result<Option<OrientationBlock>> {
+fn read_orientation_block(bc: &mut ByteCursor<'_>) -> Option<OrientationBlock> {
     for _ in 0..4 {
-        if sc.next_line()?.is_none() {
-            return Ok(None);
-        }
+        bc.next_line()?;
     }
 
     let mut atoms = Vec::new();
     let mut coords = Vec::new();
 
-    while let Some(line) = sc.next_line()? {
+    while let Some(line) = bc.next_line() {
         let t = trim_ascii(line);
         if t.is_empty() || t.iter().all(|&b| b == b'-') {
             break;
@@ -896,21 +1164,19 @@ fn read_orientation_block<R: BufRead>(sc: &mut LineScanner<R>) -> Result<Option<
     }
 
     if coords.is_empty() {
-        Ok(None)
+        None
     } else {
-        Ok(Some((atoms, coords)))
+        Some((atoms, coords))
     }
 }
 
-fn read_forces_block<R: BufRead>(sc: &mut LineScanner<R>) -> Result<Option<Vec<[f64; 3]>>> {
+fn read_forces_block(bc: &mut ByteCursor<'_>) -> Option<Vec<[f64; 3]>> {
     for _ in 0..2 {
-        if sc.next_line()?.is_none() {
-            return Ok(None);
-        }
+        bc.next_line()?;
     }
 
     let mut forces = Vec::new();
-    while let Some(line) = sc.next_line()? {
+    while let Some(line) = bc.next_line() {
         let t = trim_ascii(line);
         if t.is_empty() || t.iter().all(|&b| b == b'-') {
             break;
@@ -932,20 +1198,20 @@ fn read_forces_block<R: BufRead>(sc: &mut LineScanner<R>) -> Result<Option<Vec<[
     }
 
     if forces.is_empty() {
-        Ok(None)
+        None
     } else {
-        Ok(Some(forces))
+        Some(forces)
     }
 }
 
-fn read_std_vibdisps_block<R: BufRead>(
-    sc: &mut LineScanner<R>,
+fn read_std_vibdisps_block(
+    bc: &mut ByteCursor<'_>,
     natom: usize,
     nmodes: usize,
-) -> Result<Vec<Vec<[f64; 3]>>> {
+) -> Vec<Vec<[f64; 3]>> {
     let mut modes = vec![vec![[0.0; 3]; natom]; nmodes];
     for atom_idx in 0..natom {
-        let Some(line) = sc.next_line()? else {
+        let Some(line) = bc.next_line() else {
             break;
         };
         let toks: Vec<&[u8]> = split_ws(line).collect();
@@ -960,17 +1226,13 @@ fn read_std_vibdisps_block<R: BufRead>(
             mode[atom_idx] = [x, y, z];
         }
     }
-    Ok(modes)
+    modes
 }
 
-fn read_hpmodes_block<R: BufRead>(
-    sc: &mut LineScanner<R>,
-    natom: usize,
-    nmodes: usize,
-) -> Result<Vec<Vec<[f64; 3]>>> {
+fn read_hpmodes_block(bc: &mut ByteCursor<'_>, natom: usize, nmodes: usize) -> Vec<Vec<[f64; 3]>> {
     let mut modes = vec![vec![[0.0; 3]; natom]; nmodes];
     for _ in 0..(natom * 3) {
-        let Some(line) = sc.next_line()? else {
+        let Some(line) = bc.next_line() else {
             break;
         };
         let toks: Vec<&[u8]> = split_ws(line).collect();
@@ -989,19 +1251,14 @@ fn read_hpmodes_block<R: BufRead>(
             }
         }
     }
-    Ok(modes)
+    modes
 }
 
-fn read_gaussian_charges<R: BufRead>(
-    sc: &mut LineScanner<R>,
-    natom: usize,
-) -> Result<Option<Vec<f64>>> {
-    if sc.next_line()?.is_none() {
-        return Ok(None);
-    }
+fn read_gaussian_charges(bc: &mut ByteCursor<'_>, natom: usize) -> Option<Vec<f64>> {
+    bc.next_line()?;
     let mut charges = Vec::with_capacity(natom);
     for _ in 0..natom {
-        let Some(line) = sc.next_line()? else {
+        let Some(line) = bc.next_line() else {
             break;
         };
         let toks: Vec<&[u8]> = split_ws(line).collect();
@@ -1014,10 +1271,39 @@ fn read_gaussian_charges<R: BufRead>(
         charges.push(q);
     }
     if charges.len() == natom {
-        Ok(Some(charges))
+        Some(charges)
     } else {
-        Ok(None)
+        None
     }
+}
+
+fn read_gaussian_rotatory(bc: &mut ByteCursor<'_>) -> Vec<f64> {
+    let mut rots = Vec::new();
+    let mut started = false;
+    while let Some(line) = bc.next_line() {
+        let t = trim_ascii(line);
+        if t.is_empty() {
+            if started {
+                break;
+            }
+            continue;
+        }
+        if contains_bytes(t, b"state") && contains_bytes(t, b"XX") {
+            continue;
+        }
+        let toks: Vec<&[u8]> = split_ws(t).collect();
+        if toks.len() >= 5 && parse_usize(toks[0]).is_some() {
+            if let Some(r_val) = parse_fortran_f64(toks[4]) {
+                started = true;
+                rots.push(r_val);
+                continue;
+            }
+        }
+        if started {
+            break;
+        }
+    }
+    rots
 }
 
 fn parse_gaussian_dipole(line: &[u8]) -> Option<[f64; 3]> {

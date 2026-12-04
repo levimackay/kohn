@@ -26,12 +26,12 @@ fn batch_parses_all_fixtures_and_exports_all_formats() {
     // Summary Arrow batch has 1 row per file.
     let summary = build_summary_batch(&entries).unwrap();
     assert_eq!(summary.num_rows(), 7);
-    assert_eq!(summary.num_columns(), 25);
+    assert_eq!(summary.num_columns(), 33);
 
     // Trajectory Arrow batch has 1 row per optimization step (opt fixture has 2 steps, 6 others have 1 -> 8 rows).
     let traj = build_trajectory_batch(&entries).unwrap();
     assert_eq!(traj.num_rows(), 8);
-    assert_eq!(traj.num_columns(), 12);
+    assert_eq!(traj.num_columns(), 14);
 
     let tmp = tempfile::tempdir().unwrap();
 
@@ -83,4 +83,27 @@ fn batch_parses_all_fixtures_and_exports_all_formats() {
     );
     let cjson_txt = std::fs::read_to_string(&cjson).unwrap();
     assert!(cjson_txt.contains("\"chemical json\": 1"));
+
+    // NPZ
+    let npz = tmp.path().join("traj.npz");
+    assert_eq!(
+        export_batch(&entries, &npz, ExportFormat::Npz, true).unwrap(),
+        8
+    );
+    assert!(npz.metadata().unwrap().len() > 200);
+
+    // Streaming Parquet (chunk_size = 2 -> multiple row groups)
+    let pq_stream = tmp.path().join("stream.parquet");
+    let stats = kohn_core::export::export_streaming(
+        &[fixtures_dir()],
+        &opts,
+        &pq_stream,
+        ExportFormat::Parquet,
+        false,
+        2,
+    )
+    .unwrap();
+    assert_eq!(stats.rows, 7);
+    assert_eq!(stats.parsed, 7);
+    assert_eq!(stats.errors, 0);
 }

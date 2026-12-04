@@ -1,8 +1,90 @@
-//! Low-allocation byte-oriented line scanning and Fortran numeric parsing helpers.
+//! Low-allocation byte-oriented line scanning, zero-copy slice cursor, and Fortran float parsing.
 
 use std::io::{self, BufRead};
 
-use memchr::memmem;
+use memchr::{memchr, memmem, memrchr};
+
+/// Zero-copy line cursor over an in-memory `&[u8]` buffer.
+///
+/// Used by whole-buffer SIMD parsers to jump directly to Aho-Corasick match offsets and read
+/// surrounding multi-line tables without scanning or allocating non-matching lines.
+pub struct ByteCursor<'a> {
+    buf: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> ByteCursor<'a> {
+    #[inline]
+    pub fn new(buf: &'a [u8]) -> Self {
+        Self { buf, pos: 0 }
+    }
+
+    #[inline]
+    pub fn from_offset(buf: &'a [u8], pos: usize) -> Self {
+        Self {
+            buf,
+            pos: pos.min(buf.len()),
+        }
+    }
+
+    #[inline]
+    pub fn pos(&self) -> usize {
+        self.pos
+    }
+
+    #[inline]
+    pub fn set_pos(&mut self, pos: usize) {
+        self.pos = pos.min(self.buf.len());
+    }
+
+    /// Return the next line starting at `self.pos`, advancing `self.pos` past `\n`.
+    /// Strips trailing `\n` and `\r`. Zero allocations.
+    #[inline]
+    pub fn next_line(&mut self) -> Option<&'a [u8]> {
+        if self.pos >= self.buf.len() {
+            return None;
+        }
+        let rest = &self.buf[self.pos..];
+        let (line, advance) = match memchr(b'\n', rest) {
+            Some(nl) => (&rest[..nl], nl + 1),
+            None => (rest, rest.len()),
+        };
+        self.pos += advance;
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        Some(line)
+    }
+
+    /// Peek the next line without advancing `self.pos`.
+    #[inline]
+    pub fn peek_line(&self) -> Option<&'a [u8]> {
+        if self.pos >= self.buf.len() {
+            return None;
+        }
+        let rest = &self.buf[self.pos..];
+        let line = match memchr(b'\n', rest) {
+            Some(nl) => &rest[..nl],
+            None => rest,
+        };
+        Some(line.strip_suffix(b"\r").unwrap_or(line))
+    }
+}
+
+/// Given any byte offset `pos` inside `buf`, return `(line_slice, next_line_start)`
+/// for the complete line enclosing `pos`, stripping trailing `\r`/`\n`.
+#[inline]
+pub fn enclosing_line(buf: &[u8], pos: usize) -> (&[u8], usize) {
+    let start = match memrchr(b'\n', &buf[..pos]) {
+        Some(nl) => nl + 1,
+        None => 0,
+    };
+    let (end, next) = match memchr(b'\n', &buf[pos..]) {
+        Some(rel) => (pos + rel, pos + rel + 1),
+        None => (buf.len(), buf.len()),
+    };
+    let line = &buf[start..end];
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    (line, next)
+}
 
 /// Streaming line reader that reuses a single `Vec<u8>` buffer across all lines.
 pub struct LineScanner<R> {
@@ -109,7 +191,6 @@ pub fn parse_fortran_f64(bytes: &[u8]) -> Option<f64> {
         return None;
     }
 
-    // Fast path: standard ASCII float with no Fortran D/d exponent.
     if !trimmed.contains(&b'D') && !trimmed.contains(&b'd') {
         let val: f64 = fast_float2::parse(trimmed).ok()?;
         return val.is_finite().then_some(val);
@@ -135,7 +216,6 @@ pub fn parse_fortran_f64(bytes: &[u8]) -> Option<f64> {
 pub fn parse_merged_floats(bytes: &[u8], out: &mut Vec<f64>) -> usize {
     let mut count = 0usize;
     for mut tok in split_ws(bytes) {
-        // Handle leading Fortran overflow stars (each 10-char field of '*' is one NaN).
         let star_len = tok.iter().take_while(|&&b| b == b'*').count();
         if star_len > 0 {
             let n_nan = star_len.div_ceil(10);
@@ -154,7 +234,6 @@ pub fn parse_merged_floats(bytes: &[u8], out: &mut Vec<f64>) -> usize {
             continue;
         }
 
-        // Split on '-' or '+' that are not exponent signs (preceded by e/E/d/D).
         let mut start = 0usize;
         for i in 1..tok.len() {
             let b = tok[i];
@@ -203,13 +282,20 @@ mod tests {
     }
 
     #[test]
-    fn scanner_handles_crlf_and_eof() {
-        let input = b"line one\r\nline two\nline three";
+    fn scanner_and_byte_cursor_handle_crlf_and_enclosing_lines() {
+        let input = b"line one\r\nline two match\nline three";
         let mut sc = LineScanner::new(&input[..]);
         assert_eq!(sc.next_line().unwrap(), Some(&b"line one"[..]));
         assert_eq!(sc.line_number(), 1);
-        assert_eq!(sc.next_line().unwrap(), Some(&b"line two"[..]));
+        assert_eq!(sc.next_line().unwrap(), Some(&b"line two match"[..]));
         assert_eq!(sc.next_line().unwrap(), Some(&b"line three"[..]));
         assert_eq!(sc.next_line().unwrap(), None);
+
+        let pos = find_bytes(input, b"match").unwrap();
+        let (line, next) = enclosing_line(input, pos);
+        assert_eq!(line, b"line two match");
+        let mut cur = ByteCursor::from_offset(input, next);
+        assert_eq!(cur.next_line(), Some(&b"line three"[..]));
+        assert_eq!(cur.next_line(), None);
     }
 }
