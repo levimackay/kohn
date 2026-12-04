@@ -1,11 +1,11 @@
 [build-system]
-requires = ["maturin>=1.8,<2.0"]
+requires = ["maturin>=1.9.3,<2.0"]
 build-backend = "maturin"
 
 [project]
 name = "kohn"
 version = "0.1.0"
-description = "Fast Rust parser and batch dataset exporter for Gaussian and ORCA quantum chemistry logs"
+description = "Fast Rust parser, thermochemistry toolkit, and dataset exporter for Gaussian, ORCA, Q-Chem, Psi4, xTB, FChk, and VASP logs"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
 license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
@@ -16,6 +16,10 @@ keywords = [
     "computational-chemistry",
     "gaussian",
     "orca",
+    "qchem",
+    "psi4",
+    "vasp",
+    "xtb",
     "cclib",
     "parquet",
     "arrow",
@@ -42,7 +46,7 @@ numpy = ["numpy>=1.24"]
 polars = ["polars>=1.0"]
 dev = [
     "cclib>=1.8",
-    "maturin>=1.8,<2.0",
+    "maturin>=1.9.3,<2.0",
     "numpy>=1.24",
     "polars>=1.0",
     "pyarrow>=18.0",

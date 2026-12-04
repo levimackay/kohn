@@ -16,7 +16,8 @@ crate-type = ["cdylib"]
 [dependencies]
 arrow-array.workspace = true
 arrow-schema.workspace = true
-clap.workspace = true
+kohn-cli = { path = "../cli" }
 kohn-core = { path = "../core" }
 pyo3.workspace = true
+serde.workspace = true
 serde_json.workspace = true

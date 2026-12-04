@@ -59,6 +59,16 @@ impl PyCalcData {
     }
 
     #[getter]
+    fn solvent_model(&self) -> Option<&str> {
+        self.inner.solvent_model.as_deref()
+    }
+
+    #[getter]
+    fn solvent(&self) -> Option<&str> {
+        self.inner.solvent.as_deref()
+    }
+
+    #[getter]
     fn charge(&self) -> Option<i32> {
         self.inner.charge
     }
@@ -94,6 +104,11 @@ impl PyCalcData {
     }
 
     #[getter]
+    fn molecular_weight(&self) -> Option<f64> {
+        self.inner.molecular_weight()
+    }
+
+    #[getter]
     fn atomnos(&self) -> Option<Vec<i32>> {
         self.inner.atomnos.clone()
     }
@@ -106,6 +121,11 @@ impl PyCalcData {
     #[getter]
     fn grads(&self) -> Option<Vec<Vec<[f64; 3]>>> {
         self.inner.grads.clone()
+    }
+
+    #[getter]
+    fn forces_ev_ang(&self) -> Option<Vec<Vec<[f64; 3]>>> {
+        self.inner.forces_ev_ang()
     }
 
     #[getter]
@@ -179,6 +199,26 @@ impl PyCalcData {
     }
 
     #[getter]
+    fn s2(&self) -> Option<f64> {
+        self.inner.s2
+    }
+
+    #[getter]
+    fn s2_after(&self) -> Option<f64> {
+        self.inner.s2_after
+    }
+
+    #[getter]
+    fn expected_s2(&self) -> Option<f64> {
+        self.inner.expected_s2()
+    }
+
+    #[getter]
+    fn s2_deviation(&self) -> Option<f64> {
+        self.inner.s2_deviation()
+    }
+
+    #[getter]
     fn atomcharges(&self) -> BTreeMap<String, Vec<f64>> {
         self.inner.atomcharges.clone()
     }
@@ -194,6 +234,21 @@ impl PyCalcData {
     }
 
     #[getter]
+    fn polarizability(&self) -> Option<[[f64; 3]; 3]> {
+        self.inner.polarizability
+    }
+
+    #[getter]
+    fn isotropic_polarizability(&self) -> Option<f64> {
+        self.inner.isotropic_polarizability()
+    }
+
+    #[getter]
+    fn nmr_shielding(&self) -> Option<Vec<f64>> {
+        self.inner.nmr_shielding.clone()
+    }
+
+    #[getter]
     fn vibfreqs(&self) -> Option<Vec<f64>> {
         self.inner.vibfreqs.clone()
     }
@@ -201,6 +256,11 @@ impl PyCalcData {
     #[getter]
     fn vibirs(&self) -> Option<Vec<f64>> {
         self.inner.vibirs.clone()
+    }
+
+    #[getter]
+    fn vibramans(&self) -> Option<Vec<f64>> {
+        self.inner.vibramans.clone()
     }
 
     #[getter]
@@ -226,6 +286,51 @@ impl PyCalcData {
     #[getter]
     fn etoscs(&self) -> Option<Vec<f64>> {
         self.inner.etoscs.clone()
+    }
+
+    #[getter]
+    fn etrotats(&self) -> Option<Vec<f64>> {
+        self.inner.etrotats.clone()
+    }
+
+    #[getter]
+    fn cell(&self) -> Option<[[f64; 3]; 3]> {
+        self.inner.final_cell()
+    }
+
+    #[getter]
+    fn cells(&self) -> Option<Vec<[[f64; 3]; 3]>> {
+        self.inner.cells.clone()
+    }
+
+    #[getter]
+    fn stress(&self) -> Option<Vec<[f64; 6]>> {
+        self.inner.stress.clone()
+    }
+
+    #[getter]
+    fn fermi_energy_ev(&self) -> Option<f64> {
+        self.inner.fermi_energy_ev
+    }
+
+    #[getter]
+    fn band_gap_ev(&self) -> Option<f64> {
+        self.inner.band_gap_ev
+    }
+
+    #[getter]
+    fn total_magnetization(&self) -> Option<f64> {
+        self.inner.total_magnetization
+    }
+
+    #[getter]
+    fn scf_cycles(&self) -> Option<Vec<usize>> {
+        self.inner.scf_cycles.clone()
+    }
+
+    #[getter]
+    fn geovalues(&self) -> Option<Vec<[f64; 4]>> {
+        self.inner.geovalues.clone()
     }
 
     #[getter]
