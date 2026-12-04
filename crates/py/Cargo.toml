@@ -1,0 +1,21 @@
+[package]
+name = "kohn-py"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+name = "_kohn"
+crate-type = ["cdylib"]
+
+[dependencies]
+arrow-array.workspace = true
+arrow-schema.workspace = true
+clap.workspace = true
+kohn-core = { path = "../core" }
+pyo3.workspace = true
+serde_json.workspace = true
