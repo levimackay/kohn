@@ -1,0 +1,18 @@
+ Entering Gaussian System, Link 0=g16
+ Gaussian 16:  ES64L-G16RevC.01 01-Jan-2026
+ --------------------------------------------------
+ #p TD=(NStates=2) CAM-B3LYP/def2-TZVP
+ --------------------------------------------------
+ Charge =  0 Multiplicity = 1
+                         Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          6           0        0.000000    0.000000    0.000000
+      2          8           0        0.000000    0.000000    1.128000
+ ---------------------------------------------------------------------
+ SCF Done:  E(RCAM-B3LYP) =  -113.3100000000     A.U. after   11 cycles
+ Excited State   1:      Singlet-A      4.1250 eV  300.57 nm  f=0.0420  <S**2>=0.000
+ Excited State   2:      Singlet-A      6.5000 eV  190.74 nm  f=0.1850  <S**2>=0.000
+ Normal termination of Gaussian 16 at Fri Dec  4 12:10:00 2026.

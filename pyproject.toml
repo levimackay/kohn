@@ -1,0 +1,76 @@
+[build-system]
+requires = ["maturin>=1.8,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "kohn"
+version = "0.1.0"
+description = "Fast Rust parser and batch dataset exporter for Gaussian and ORCA quantum chemistry logs"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+requires-python = ">=3.9"
+authors = [{ name = "Levi Mackay" }]
+keywords = [
+    "quantum-chemistry",
+    "computational-chemistry",
+    "gaussian",
+    "orca",
+    "cclib",
+    "parquet",
+    "arrow",
+    "dft",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = []
+
+[project.optional-dependencies]
+numpy = ["numpy>=1.24"]
+polars = ["polars>=1.0"]
+dev = [
+    "cclib>=1.8",
+    "maturin>=1.8,<2.0",
+    "numpy>=1.24",
+    "polars>=1.0",
+    "pyarrow>=18.0",
+    "pytest>=8.0",
+    "ruff>=0.8",
+]
+
+[project.scripts]
+kohn = "kohn:main_cli"
+
+[project.urls]
+Homepage = "https://github.com/levimackay/kohn"
+Repository = "https://github.com/levimackay/kohn"
+Issues = "https://github.com/levimackay/kohn/issues"
+
+[tool.maturin]
+manifest-path = "crates/py/Cargo.toml"
+python-source = "python"
+module-name = "kohn._kohn"
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint.isort]
+known-first-party = ["kohn"]

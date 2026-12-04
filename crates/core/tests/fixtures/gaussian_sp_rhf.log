@@ -1,0 +1,31 @@
+ Entering Gaussian System, Link 0=g16
+ Gaussian 16:  ES64L-G16RevC.01 01-Jan-2026
+ --------------------------------------------------
+ #p B3LYP/6-31G(d) pop=full
+ --------------------------------------------------
+ Charge =  0 Multiplicity = 1
+                         Standard orientation:
+ ---------------------------------------------------------------------
+ Center     Atomic      Atomic             Coordinates (Angstroms)
+ Number     Number       Type             X           Y           Z
+ ---------------------------------------------------------------------
+      1          8           0        0.000000    0.000000    0.117300
+      2          1           0        0.000000    0.757200   -0.469200
+      3          1           0        0.000000   -0.757200   -0.469200
+ ---------------------------------------------------------------------
+    19 basis functions,    32 primitive gaussians,    19 cartesian basis functions
+ NBsUse=    19 1.00D-06 NBFU=    19
+ SCF Done:  E(RB3LYP) =  -76.4089533120     A.U. after    9 cycles
+ Population analysis using the SCF density.
+ Alpha  occ. eigenvalues --  -19.12345  -1.02345  -0.54321  -0.39100  -0.28900
+ Alpha virt. eigenvalues --    0.08500   0.16200   0.51000
+ Mulliken charges:
+               1
+     1  O   -0.712345
+     2  H    0.356173
+     3  H    0.356172
+ Sum of Mulliken charges =   0.00000
+ Dipole moment (field-independent basis, Debye):
+    X=              0.0000    Y=              0.0000    Z=             -1.8540  Tot=              1.8540
+ Elapsed time:       0 days  0 hours  0 minutes  4.2 seconds.
+ Normal termination of Gaussian 16 at Fri Dec  4 12:00:00 2026.

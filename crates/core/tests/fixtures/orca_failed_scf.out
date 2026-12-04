@@ -1,0 +1,15 @@
+                                 *****************
+                                 * O   R   C   A *
+                                 *****************
+                         Program Version 6.0.1  -   RELEASE   -
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  H      0.000000    0.000000    0.000000
+  H      0.000000    0.000000    0.740000
+
+ Total Charge           Charge          ....    0
+ Multiplicity           Mult            ....    1
+FINAL SINGLE POINT ENERGY        -1.150000000000 (SCF not converged)
+ORCA finished by error termination in SCF
