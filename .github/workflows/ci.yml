@@ -32,8 +32,8 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: uv venv
+      - run: uv venv --allow-existing
       - run: uv pip install maturin pytest numpy polars pyarrow ruff
-      - run: uv run maturin develop --release
-      - run: uv run pytest
-      - run: uv run ruff check python tests
+      - run: uv run --no-project maturin develop --release
+      - run: uv run --no-project pytest -v
+      - run: uv run --no-project ruff check python tests scripts
