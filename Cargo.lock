@@ -515,6 +515,7 @@ dependencies = [
 name = "kohn-core"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "arrow-array",
  "arrow-buffer",
  "arrow-schema",

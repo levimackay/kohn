@@ -1,8 +1,11 @@
 //! Core streaming parser and dataset export library for Gaussian and ORCA logs.
 
+pub mod batch;
 pub mod constants;
 pub mod detect;
 pub mod elements;
+pub mod export;
+pub mod kabsch;
 pub mod model;
 pub mod parsers;
 pub mod scan;

@@ -11,6 +11,7 @@ repository = "https://github.com/levimackay/kohn"
 authors = ["Levi Mackay"]
 
 [workspace.dependencies]
+aho-corasick = "1.1"
 arrow-array = { version = "59", features = ["ffi"] }
 arrow-buffer = "59"
 arrow-schema = "59"
@@ -27,6 +28,5 @@ thiserror = "2.0"
 walkdir = "2.5"
 
 [profile.release]
-lto = "thin"
-codegen-units = 1
-strip = "symbols"
+opt-level = 3
+strip = "none"

@@ -1,0 +1,42 @@
+                                 *****************
+                                 * O   R   C   A *
+                                 *****************
+                         Program Version 6.0.1  -   RELEASE   -
+
+---------------------------------
+CARTESIAN COORDINATES (ANGSTROEM)
+---------------------------------
+  C      0.000000    0.000000    0.000000
+  O      0.000000    0.000000    1.128000
+
+ Total Charge           Charge          ....    1
+ Multiplicity           Mult            ....    2
+ Number of basis functions                   ...   30
+
+----------------
+ORBITAL ENERGIES
+----------------
+SPIN UP ORBITALS
+  NO   OCC          E(Eh)            E(eV)
+   0   1.0000     -19.500000      -530.6220
+   1   1.0000      -0.600000       -16.3268
+   2   0.0000       0.050000         1.3606
+
+SPIN DOWN ORBITALS
+  NO   OCC          E(Eh)            E(eV)
+   0   1.0000     -19.450000      -529.2614
+   1   0.0000      -0.100000        -2.7211
+   2   0.0000       0.120000         3.2654
+
+FINAL SINGLE POINT ENERGY      -112.850000000000
+
+         ABSORPTION SPECTRUM VIA TRANSITION ELECTRIC DIPOLE MOMENTS
+-----------------------------------------------------------------------------
+   Transition      Energy     Energy  Wavelength fosc(D2)      D2        DX        DY        DZ
+                    (eV)      (cm-1)    (nm)                 (au**2)    (au)      (au)      (au)
+-----------------------------------------------------------------------------
+  0-1A ->  1-1A    3.500000   28229.4   354.2   0.015000000   0.12000   0.00000   0.00000   0.34641
+  0-1A ->  2-1A    5.200000   41940.8   238.4   0.250000000   1.85000   0.00000   0.00000   1.36015
+
+                             ****ORCA TERMINATED NORMALLY****
+TOTAL RUN TIME: 0 days 0 hours 0 minutes 3 seconds 250 msec

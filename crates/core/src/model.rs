@@ -247,11 +247,7 @@ impl CalcData {
 
     /// Lowest vibrational frequency in cm^-1.
     pub fn min_vibfreq(&self) -> Option<f64> {
-        self.vibfreqs
-            .as_ref()?
-            .iter()
-            .copied()
-            .reduce(f64::min)
+        self.vibfreqs.as_ref()?.iter().copied().reduce(f64::min)
     }
 
     /// Number of imaginary (negative) vibrational frequencies.

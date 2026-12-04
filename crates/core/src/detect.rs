@@ -31,11 +31,11 @@ pub fn detect_from_prefix(prefix: &[u8]) -> Option<Package> {
     None
 }
 
+pub type SniffedReader<R> = BufReader<io::Chain<Cursor<Vec<u8>>, R>>;
+
 /// Sniff the package from any `Read` stream and return the detected `Package`
 /// along with a buffered reader that replays the sniffed bytes seamlessly.
-pub fn sniff_reader<R: Read>(
-    mut reader: R,
-) -> Result<(Package, BufReader<io::Chain<Cursor<Vec<u8>>, R>>)> {
+pub fn sniff_reader<R: Read>(mut reader: R) -> Result<(Package, SniffedReader<R>)> {
     let mut prefix = vec![0u8; SNIFF_BYTES];
     let mut total = 0usize;
 

@@ -9,6 +9,7 @@ authors.workspace = true
 description = "Fast streaming parser and Arrow/Parquet exporter for Gaussian and ORCA quantum chemistry logs"
 
 [dependencies]
+aho-corasick.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-schema.workspace = true

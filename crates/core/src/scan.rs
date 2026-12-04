@@ -131,14 +131,22 @@ pub fn parse_fortran_f64(bytes: &[u8]) -> Option<f64> {
 }
 
 /// Parse Gaussian fixed-width float lines where negative values can abut without spaces,
-/// such as `-100.12345-100.23456` or overflow markers `**********`.
+/// such as `-100.12345-100.23456` or overflow markers `********************-180.91354`.
 pub fn parse_merged_floats(bytes: &[u8], out: &mut Vec<f64>) -> usize {
     let mut count = 0usize;
-    for tok in split_ws(bytes) {
-        if tok.iter().all(|&b| b == b'*') {
-            out.push(f64::NAN);
-            count += 1;
-            continue;
+    for mut tok in split_ws(bytes) {
+        // Handle leading Fortran overflow stars (each 10-char field of '*' is one NaN).
+        let star_len = tok.iter().take_while(|&&b| b == b'*').count();
+        if star_len > 0 {
+            let n_nan = star_len.div_ceil(10);
+            for _ in 0..n_nan {
+                out.push(f64::NAN);
+                count += 1;
+            }
+            tok = &tok[star_len..];
+            if tok.is_empty() {
+                continue;
+            }
         }
         if let Some(v) = parse_fortran_f64(tok) {
             out.push(v);
