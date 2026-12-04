@@ -7,6 +7,9 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Fast streaming parser and Arrow/Parquet exporter for Gaussian and ORCA quantum chemistry logs"
+readme = "../../README.md"
+keywords = ["chemistry", "quantum-chemistry", "gaussian", "orca", "parquet"]
+categories = ["science", "parser-implementations"]
 
 [dependencies]
 aho-corasick.workspace = true
