@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+title: kohn
+message: "If you use kohn in published research, please cite it using this metadata."
+type: software
+version: 0.1.0
+date-released: "2026-12-04"
+license:
+  - MIT
+  - Apache-2.0
+repository-code: "https://github.com/levimackay/kohn"
+url: "https://pypi.org/project/kohn/"
+abstract: >-
+  Fast Rust parser, thermochemistry toolkit, and streaming dataset exporter
+  for Gaussian, ORCA, Q-Chem, Psi4, xTB, Gaussian formatted checkpoint, and
+  VASP calculation outputs, distributed as a zero-dependency Python wheel,
+  CLI, and Rust crate.
+authors:
+  - family-names: Mackay
+    given-names: Levi
+keywords:
+  - quantum-chemistry
+  - computational-chemistry
+  - gaussian
+  - orca
+  - qchem
+  - psi4
+  - xtb
+  - vasp
+  - thermochemistry
+  - parquet
+  - rust
+  - python

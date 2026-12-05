@@ -1,0 +1,47 @@
+name: Parser or CLI Bug
+description: Report a parsing mismatch, crash, or incorrect thermochemistry/export output
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: package
+    attributes:
+      label: Quantum chemistry package / format
+      options:
+        - Gaussian (.log / .out)
+        - Gaussian FChk (.fchk / .fch)
+        - ORCA
+        - Q-Chem
+        - Psi4
+        - xTB
+        - VASP (OUTCAR / vasprun.xml)
+        - CLI / Export / Python API
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: kohn version, calculation package version, and OS / Python version
+      placeholder: "kohn 0.1.0, ORCA 6.0.1, macOS arm64, Python 3.13"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Expected vs actual behavior
+      description: Which attribute, energy, unit, or command disagreed with the log or cclib?
+      placeholder: "kohn returned None for scfenergies; expected -382.050758 Ha (-10396.130743 eV)."
+    validations:
+      required: true
+
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Minimal log snippet or reproduction
+      description: Paste the relevant block from the output file (remove unpublished coordinates or confidential headers before posting).
+      render: text
+    validations:
+      required: false

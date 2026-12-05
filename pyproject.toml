@@ -61,6 +61,7 @@ kohn = "kohn:main_cli"
 Homepage = "https://github.com/levimackay/kohn"
 Repository = "https://github.com/levimackay/kohn"
 Issues = "https://github.com/levimackay/kohn/issues"
+Changelog = "https://github.com/levimackay/kohn/blob/main/CHANGELOG.md"
 
 [tool.maturin]
 manifest-path = "crates/py/Cargo.toml"
