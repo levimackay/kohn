@@ -1,13 +1,18 @@
 # kohn
 
-Fast Rust parser, thermochemistry toolkit, and dataset exporter for **Gaussian (03/09/16)**, **ORCA (3.x–6.x)**, **Q-Chem (4.x–6.x)**, **Psi4**, **xTB**, **Gaussian `.fchk`**, and **VASP (`OUTCAR` / `vasprun.xml`)**. Ships as a single zero-dependency Python wheel (`pip` / `uvx`), a standalone native CLI binary (`kohn-cli`), and a Rust library crate (`kohn-core`).
+[![CI](https://github.com/levimackay/kohn/actions/workflows/ci.yml/badge.svg)](https://github.com/levimackay/kohn/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/kohn.svg)](https://pypi.org/project/kohn/)
+[![Python](https://img.shields.io/pypi/pyversions/kohn.svg)](https://pypi.org/project/kohn/)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](https://github.com/levimackay/kohn#license)
 
-- **4.96 GB/s parallel throughput (369x faster than `cclib`):** parses 229 real logs (216.6 MB across Gaussian, ORCA, Q-Chem, Psi4, and xTB) in **44 ms** using whole-buffer SIMD `AhoCorasick` scanning.
-- **Transparent `.gz` and `.zst` archives** plus compound multi-job splitting (`--Link1--`, `$new_job`, Q-Chem multi-job).
-- **Constant-memory streaming export** to Zstd Parquet (summary or per-step `--trajectories`), ASE-compatible `extxyz` (with periodic `Lattice`/`stress` and sign-normalized forces in `eV/Å`), `xyz`, `jsonl`, and `csv`, plus direct pure-Rust NumPy `.npz` and `cjson` export.
-- **Zero-copy Arrow C Data Interface** (`__arrow_c_stream__`) straight into Polars (`pl.DataFrame(batch)`) and PyArrow (`pa.table(batch)`).
-- **Built-in chemistry CLI:** Grimme quasi-RRHO thermochemistry and Boltzmann conformer weighting (`kohn thermo`), Kabsch all/heavy-atom RMSD comparison (`kohn diff`), Unicode Braille IR/Raman/UV-Vis spectra (`kohn spectrum`), and cluster auditing for failures, imaginary modes, `<S²>` spin contamination, and RMSD duplicates (`kohn check`).
-- **Parses modern logs that crash `cclib 1.8.1`** (ORCA 6.0/6.1, Apple Silicon Gaussian 16, Q-Chem 6.1, xTB 6.7.1) while keeping `cclib` attribute names and units.
+Fast Rust parser, thermochemistry toolkit, and dataset exporter for Gaussian (03/09/16), ORCA (3.x–6.x), Q-Chem (4.x–6.x), Psi4, xTB, Gaussian `.fchk`, and VASP (`OUTCAR` / `vasprun.xml`). Ships as a single zero-dependency Python wheel (`pip` / `uvx`), a standalone native CLI binary (`kohn-cli`), and a Rust library crate (`kohn-core`).
+
+- 4.96 GB/s parallel throughput (369x faster than `cclib`): parses 229 real logs (216.6 MB across Gaussian, ORCA, Q-Chem, Psi4, and xTB) in 44 ms using whole-buffer SIMD `AhoCorasick` scanning.
+- Transparent `.gz` and `.zst` archives plus compound multi-job splitting (`--Link1--`, `$new_job`, Q-Chem multi-job).
+- Constant-memory streaming export to Zstd Parquet (summary or per-step `--trajectories`), ASE-compatible `extxyz` (with periodic `Lattice`/`stress` and sign-normalized forces in `eV/Å`), `xyz`, `jsonl`, and `csv`, plus direct pure-Rust NumPy `.npz` and `cjson` export.
+- Zero-copy Arrow C Data Interface (`__arrow_c_stream__`) straight into Polars (`pl.DataFrame(batch)`) and PyArrow (`pa.table(batch)`).
+- Built-in chemistry CLI: Grimme quasi-RRHO thermochemistry and Boltzmann conformer weighting (`kohn thermo`), Kabsch all/heavy-atom RMSD comparison (`kohn diff`), Unicode Braille IR/Raman/UV-Vis spectra (`kohn spectrum`), and cluster auditing for failures, imaginary modes, `<S²>` spin contamination, and RMSD duplicates (`kohn check`).
+- Parses modern logs that crash `cclib 1.8.1` (ORCA 6.0/6.1, Apple Silicon Gaussian 16, Q-Chem 6.1, xTB 6.7.1) while keeping `cclib` attribute names and units.
 
 ## Install
 
@@ -19,8 +24,8 @@ uvx kohn inspect molecule.out
 pip install kohn
 # uv add kohn
 
-# Or install the standalone native Rust binary (no Python needed)
-cargo install kohn-cli
+# Or install the standalone native Rust binary from source (no Python needed)
+cargo install --git https://github.com/levimackay/kohn kohn-cli
 ```
 
 Optional Python adapters `.to_numpy()` and `kohn.ccread()` work whenever `numpy` is installed; `pl.DataFrame(batch)` and `pa.table(batch)` work zero-copy with Polars and PyArrow.
@@ -37,7 +42,7 @@ Optional Python adapters `.to_numpy()` and `kohn.ccread()` work whenever `numpy`
 | **Gaussian FChk** | `.fchk`, `.fch` | Exact double-precision coordinates, multi-step opt geometries/gradients, MOs, charges, dipole, polarizability, `Vib-E2`/`Vib-Modes` |
 | **VASP** | `OUTCAR`, `vasprun.xml` | Periodic cells, per-step ionic trajectories, forces (`eV/Å`), Voigt stress (`kBar`), Fermi energy, band gap, magnetization |
 
-All formats can be read directly from `.gz` or `.zst` compressed files without decompressing to disk.
+All formats can be read directly from `.gz` or `.zst` compressed files without decompressing to disk. VASP support is currently verified on synthetic VASP 5/6 fixtures; bug reports with real `OUTCAR` or `vasprun.xml` files are welcome.
 
 ## CLI Quickstart
 
@@ -147,7 +152,13 @@ data = kohn.ccread("molecule.out")
 
 ## Benchmarks
 
-Measured with `scripts/benchmark_cclib.py` on Apple Silicon (M-series, Python 3.13, `cclib 1.8.1`, `kohn 0.1.0`) across **229 real logs (216.6 MB total)** from `cclib-data` (`Gaussian09`, `Gaussian16`, `ORCA4.2`, `ORCA5.0`, `QChem4.2–6.0`, `Psi4-beta5–1.2`, `XTB6.5.1`):
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/levimackay/kohn/main/assets/benchmark-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/levimackay/kohn/main/assets/benchmark-light.svg">
+  <img alt="kohn vs cclib benchmark: 0.044 s parallel (369x faster) and 0.147 s single-threaded (110x faster) vs 16.130 s in cclib 1.8.1 across 229 real logs (216.6 MB)" src="https://raw.githubusercontent.com/levimackay/kohn/main/assets/benchmark-light.svg" width="820">
+</picture>
+
+Measured with `scripts/benchmark_cclib.py` on Apple Silicon (M-series, Python 3.13, `cclib 1.8.1`, `kohn 0.1.0`) across 229 real logs (216.6 MB total) from `cclib-data` (`Gaussian09`, `Gaussian16`, `ORCA4.2`, `ORCA5.0`, `QChem4.2–6.0`, `Psi4-beta5–1.2`, `XTB6.5.1`):
 
 | Workload | `cclib 1.8.1` | `kohn 0.1.0` | Throughput | Speedup |
 | :--- | ---: | ---: | ---: | ---: |
@@ -161,11 +172,11 @@ Measured with `scripts/benchmark_cclib.py` on Apple Silicon (M-series, Python 3.
 
 ## `cclib` Parity
 
-Verified locally against `cclib 1.8.1` across **244 real logs** in `cclib/cclib-data` (`Gaussian09/16`, `ORCA4.2–6.1`, `QChem4.2–6.1`, `Psi4-beta5–1.2`, `XTB6.5–6.7`) using `scripts/parity_cclib.py`, plus all 8 real `.fchk` files under `FChk/`:
+Verified locally against `cclib 1.8.1` across 244 real logs in `cclib/cclib-data` (`Gaussian09/16`, `ORCA4.2–6.1`, `QChem4.2–6.1`, `Psi4-beta5–1.2`, `XTB6.5–6.7`) using `scripts/parity_cclib.py`, plus all 8 real `.fchk` files under `FChk/`:
 
-- **230 files compared directly** (`cclib 1.8.1` crashed on 13 files across ORCA 6.0/6.1, Apple Silicon Gaussian 16, Q-Chem 6.1, and xTB 6.7.1; `kohn` parsed all 244 files with **0 errors** in 205 ms).
-- **2,623 / 2,659 attribute checks passed (98.6%)**, including **100.0%** on `atomnos`, `charge`, `mult`, `natom`, `charge_mulliken`, `charge_lowdin`, `charge_hirshfeld`, `vibfreqs`, `zpve`, `entropy`, `temperature`, and `pressure`.
-- **Psi4:** 366 / 366 checks passed (**100.0%**). **FChk:** 8 / 8 real files match companion logs within `1e-9 eV`.
+- 230 files compared directly (`cclib 1.8.1` crashed on 13 files across ORCA 6.0/6.1, Apple Silicon Gaussian 16, Q-Chem 6.1, and xTB 6.7.1; `kohn` parsed all 244 files with 0 errors in 205 ms).
+- 2,623 / 2,659 attribute checks passed (98.6%), including 100.0% on `atomnos`, `charge`, `mult`, `natom`, `charge_mulliken`, `charge_lowdin`, `charge_hirshfeld`, `vibfreqs`, `zpve`, `entropy`, `temperature`, and `pressure`.
+- Psi4: 366 / 366 checks passed (100.0%). FChk: 8 / 8 real files match companion logs within `1e-9 eV`.
 - Most of the 36 remaining raw diffs stem from known `cclib 1.8.1` bugs where `kohn` is physically exact (ONIOM extrapolated vs MM layer energy, constrained-atom ORCA gradient dropping atom 1, abutting fixed-width Q-Chem MOs turning into `NaN`, and SOS-CIS(D0) negative excitation energies).
 - Physical constants use CODATA 2018 (`1 Ha = 27.211386245988 eV`, `1 Bohr = 0.529177210903 Å`).
 
@@ -195,10 +206,28 @@ cargo build -p kohn-cli --release
 # Build Python extension & run pytest
 uv venv
 uv pip install maturin pytest numpy polars pyarrow ruff
-uv run maturin develop --release
-uv run pytest
-uv run ruff check python tests scripts
+uv run --no-project maturin develop --release
+uv run --no-project pytest
+uv run --no-project ruff check python tests scripts
 ```
+
+## Citation
+
+If you use `kohn` in published research, use GitHub's "Cite this repository" button (backed by [CITATION.cff](https://github.com/levimackay/kohn/blob/main/CITATION.cff)) or cite:
+
+```bibtex
+@software{mackay2026kohn,
+  author  = {Mackay, Levi},
+  title   = {kohn},
+  version = {0.1.0},
+  year    = {2026},
+  url     = {https://github.com/levimackay/kohn}
+}
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](https://github.com/levimackay/kohn/blob/main/CONTRIBUTING.md) for local build instructions and parser guidelines, [CHANGELOG.md](https://github.com/levimackay/kohn/blob/main/CHANGELOG.md) for release history, and [SECURITY.md](https://github.com/levimackay/kohn/blob/main/SECURITY.md) for reporting security issues privately.
 
 ## License
 

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 276" width="820" height="276" role="img" aria-labelledby="title desc">
+  <title id="title">kohn vs cclib benchmark on 229 real quantum chemistry logs</title>
+  <desc id="desc">Parsing 229 real logs (216.6 MB) across Gaussian, ORCA, Q-Chem, Psi4, and xTB takes 0.044 seconds with kohn.read_files parallel (369x faster), 0.147 seconds with kohn.read single-threaded (110x faster), and 16.130 seconds with cclib 1.8.1.</desc>
+  <style>
+    .bg { fill: #ffffff; stroke: #d0d7de; stroke-width: 1; }
+    .title { font: 600 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .subtitle { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #656d76; }
+    .label { font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1f2328; }
+    .sublabel { font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #656d76; }
+    .val-accent { font: 700 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #c2410c; }
+    .val-meta { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #57606a; }
+    .val-base { font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #57606a; }
+    .grid { stroke: #eaeef2; stroke-width: 1; }
+    .axis { stroke: #d0d7de; stroke-width: 1; }
+    .tick { font: 400 11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #656d76; }
+    .bar-fast { fill: #d9531e; }
+    .bar-mid { fill: #e07a3f; }
+    .bar-base { fill: #9aa5b1; }
+    .pill-bg { fill: #fff1eb; stroke: #fdba9a; stroke-width: 1; }
+    .pill-text { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #b83d0d; }
+  </style>
+
+  <rect class="bg" x="0.5" y="0.5" width="819" height="275" rx="8"/>
+
+  <!-- Header -->
+  <text class="title" x="24" y="34">Parse 229 real quantum chemistry logs (216.6 MB total)</text>
+  <text class="subtitle" x="24" y="54">Gaussian, ORCA, Q-Chem, Psi4, xTB (cclib-data) · Apple Silicon · Python 3.13 · lower is better</text>
+
+  <!-- Vertical gridlines: plot x=176..616 (440px = 16.5s, 26.667px/s) -->
+  <line class="axis" x1="176" y1="74" x2="176" y2="218"/>
+  <line class="grid" x1="282.7" y1="74" x2="282.7" y2="218"/>
+  <line class="grid" x1="389.3" y1="74" x2="389.3" y2="218"/>
+  <line class="grid" x1="496.0" y1="74" x2="496.0" y2="218"/>
+  <line class="grid" x1="602.7" y1="74" x2="602.7" y2="218"/>
+
+  <!-- Row 1: kohn.read_files (0.044 s) -->
+  <text class="label" x="24" y="99">kohn.read_files</text>
+  <text class="sublabel" x="24" y="114">parallel (Rayon)</text>
+  <rect class="bar-fast" x="176" y="84" width="4" height="26" rx="2"/>
+  <text class="val-accent" x="192" y="102">0.044 s</text>
+  <text class="val-meta" x="266" y="102">4,958 MB/s</text>
+  <rect class="pill-bg" x="350" y="86" width="84" height="22" rx="11"/>
+  <text class="pill-text" x="392" y="101" text-anchor="middle">369x faster</text>
+
+  <!-- Row 2: kohn.read (0.147 s) -->
+  <text class="label" x="24" y="147">kohn.read</text>
+  <text class="sublabel" x="24" y="162">single-threaded</text>
+  <rect class="bar-mid" x="176" y="132" width="6" height="26" rx="2"/>
+  <text class="val-accent" x="192" y="150">0.147 s</text>
+  <text class="val-meta" x="266" y="150">1,472 MB/s</text>
+  <rect class="pill-bg" x="350" y="134" width="84" height="22" rx="11"/>
+  <text class="pill-text" x="392" y="149" text-anchor="middle">110x faster</text>
+
+  <!-- Row 3: cclib 1.8.1 (16.130 s -> 430.1px) -->
+  <text class="label" x="24" y="195">cclib 1.8.1</text>
+  <text class="sublabel" x="24" y="210">baseline (Python)</text>
+  <rect class="bar-base" x="176" y="180" width="430.1" height="26" rx="3"/>
+  <text class="val-base" x="618" y="198">16.130 s</text>
+  <text class="val-meta" x="698" y="198">13.4 MB/s</text>
+
+  <!-- X-axis baseline & labels -->
+  <line class="axis" x1="176" y1="218" x2="616" y2="218"/>
+  <text class="tick" x="176" y="236" text-anchor="middle">0 s</text>
+  <text class="tick" x="282.7" y="236" text-anchor="middle">4 s</text>
+  <text class="tick" x="389.3" y="236" text-anchor="middle">8 s</text>
+  <text class="tick" x="496.0" y="236" text-anchor="middle">12 s</text>
+  <text class="tick" x="602.7" y="236" text-anchor="middle">16 s</text>
+  <text class="sublabel" x="796" y="260" text-anchor="end">scripts/benchmark_cclib.py · kohn 0.1.0</text>
+</svg>

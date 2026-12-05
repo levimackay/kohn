@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: PyPI Package
+    url: https://pypi.org/project/kohn/
+    about: Releases, wheel availability, and installation metadata.
+  - name: Security Advisories
+    url: https://github.com/levimackay/kohn/security/advisories/new
+    about: Report parser panics, decompression bombs, or other security issues privately.

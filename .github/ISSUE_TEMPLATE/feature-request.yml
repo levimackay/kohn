@@ -1,0 +1,20 @@
+name: Feature or Format Request
+description: Request a new calculation format, extracted property, CLI subcommand, or export target
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: What would you like kohn to support?
+      description: Describe the format, property (and expected units), or workflow.
+      placeholder: "Parse CP2K output files (energies, forces, periodic cell, stress)."
+    validations:
+      required: true
+
+  - type: textarea
+    id: sample
+    attributes:
+      label: Example output or reference
+      description: Link to public sample logs or paste the relevant output section.
+    validations:
+      required: false
